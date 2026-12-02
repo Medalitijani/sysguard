@@ -1,3 +1,5 @@
+from datetime import datetime, timezone
+
 from fastapi.testclient import TestClient
 
 from app import database
@@ -22,7 +24,7 @@ def test_agent_enrollment_and_report(tmp_path, monkeypatch):
         assert credentials["agent_token"]
 
         snapshot = {
-            "collected_at": "2026-12-02T12:00:00+00:00",
+            "collected_at": datetime.now(timezone.utc).isoformat(),
             "hostname": "PC-01",
             "os": "Windows",
             "os_release": "11",
