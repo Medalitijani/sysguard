@@ -1,24 +1,32 @@
 from __future__ import annotations
 
 import hashlib
+import os
+import secrets
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-from fastapi import FastAPI, HTTPException
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse
+from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
-from . import database
+from . import database, fleet
 from .collector import collect_snapshot
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-APP_VERSION = "0.1.0"
+APP_VERSION = "0.2.0"
+security = HTTPBasic(auto_error=False)
 
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
+    bind_host = os.getenv("SYSGUARD_BIND_HOST", "127.0.0.1")
+    if bind_host not in {"127.0.0.1", "localhost", "::1"} and not os.getenv("SYSGUARD_ADMIN_PASSWORD"):
+        raise RuntimeError("Set SYSGUARD_ADMIN_PASSWORD before exposing the SysGuard hub to the network.")
     database.initialize()
+    fleet.initialize()
     if database.latest_snapshot() is None:
         snapshot = collect_snapshot()
         database.save_snapshot(snapshot)
@@ -28,11 +36,22 @@ async def lifespan(_: FastAPI):
 
 app = FastAPI(
     title="SysGuard API",
-    description="Local-first Windows infrastructure monitoring and diagnostics.",
+    description="Centralised Windows infrastructure monitoring with authenticated lightweight agents.",
     version=APP_VERSION,
-    lifespan=lifespan,
 )
+app.router.lifespan_context = lifespan
 app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+
+def require_admin(credentials: HTTPBasicCredentials | None = Depends(security)) -> None:
+    expected = os.getenv("SYSGUARD_ADMIN_PASSWORD")
+    if not expected:
+        return
+    supplied = credentials.password if credentials else ""
+    username_ok = secrets.compare_digest(credentials.username if credentials else "", os.getenv("SYSGUARD_ADMIN_USER", "admin"))
+    password_ok = secrets.compare_digest(supplied, expected)
+    if not (username_ok and password_ok):
+        raise HTTPException(status_code=401, detail="Administrator authentication required", headers={"WWW-Authenticate": "Basic"})
 
 
 def evaluate_alerts(snapshot: dict[str, Any]) -> None:
@@ -41,19 +60,19 @@ def evaluate_alerts(snapshot: dict[str, Any]) -> None:
         (snapshot["cpu_percent"] >= 90, "warning", "High CPU usage", f"CPU utilization is {snapshot['cpu_percent']}%.", "cpu-high"),
         (snapshot["memory_percent"] >= 90, "warning", "High memory usage", f"Memory utilization is {snapshot['memory_percent']}%.", "memory-high"),
         (snapshot["disk_percent"] >= 90, "critical", "Low disk capacity", f"System disk utilization is {snapshot['disk_percent']}%.", "disk-critical"),
-        (not snapshot["network_check"]["reachable"], "warning", "Connectivity check failed", f"No response received from {snapshot['network_check']['target']}.", "network-check-failed"),
+        (not snapshot.get("network_check", {}).get("reachable", True), "warning", "Connectivity check failed", f"No response received from {snapshot.get('network_check', {}).get('target', 'network target')}.", "network-check-failed"),
     ]
     for condition, severity, title, details, key in rules:
         if condition:
             fingerprint = hashlib.sha256(f"{snapshot['hostname']}:{key}".encode()).hexdigest()[:24]
-            database.create_alert(now, severity, title, details, fingerprint)
+            database.create_alert(now, severity, f"{snapshot['hostname']}: {title}", details, fingerprint)
     for service in snapshot.get("stopped_services", []):
-        title = f"Stopped service: {service['display_name'] or service['name']}"
+        title = f"{snapshot['hostname']}: Stopped service: {service['display_name'] or service['name']}"
         fingerprint = hashlib.sha256(f"{snapshot['hostname']}:service:{service['name']}".encode()).hexdigest()[:24]
         database.create_alert(now, "warning", title, f"Windows service {service['name']} is {service['status']}.", fingerprint)
 
 
-@app.get("/", include_in_schema=False)
+@app.get("/", include_in_schema=False, dependencies=[Depends(require_admin)])
 def dashboard() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
 
@@ -63,24 +82,64 @@ def health() -> dict[str, str]:
     return {"status": "ok", "service": "SysGuard", "version": APP_VERSION}
 
 
-@app.get("/api/overview")
+@app.post("/api/agents/enroll")
+def enroll_agent(payload: dict[str, Any], x_enrollment_token: str | None = Header(default=None)) -> dict[str, Any]:
+    expected = os.getenv("SYSGUARD_ENROLLMENT_TOKEN")
+    if not expected:
+        raise HTTPException(status_code=503, detail="Agent enrollment is not configured on this hub")
+    if not x_enrollment_token or not secrets.compare_digest(x_enrollment_token, expected):
+        raise HTTPException(status_code=401, detail="Invalid enrollment token")
+    hostname = str(payload.get("hostname", "")).strip()
+    if not hostname or len(hostname) > 255:
+        raise HTTPException(status_code=422, detail="A valid hostname is required")
+    try:
+        registered = fleet.register_agent(hostname, payload.get("display_name"), str(payload.get("agent_version", "unknown")))
+    except Exception as exc:
+        raise HTTPException(status_code=409, detail="Could not register this agent") from exc
+    return {**registered, "interval_seconds": 60}
+
+
+@app.post("/api/agents/report")
+def receive_agent_report(payload: dict[str, Any], authorization: str | None = Header(default=None)) -> dict[str, Any]:
+    scheme, _, token = (authorization or "").partition(" ")
+    agent = fleet.authenticate_agent(token) if scheme.lower() == "bearer" and token else None
+    if not agent:
+        raise HTTPException(status_code=401, detail="Invalid or disabled agent token")
+    try:
+        fleet.save_agent_snapshot(agent, payload)
+    except (TypeError, ValueError, KeyError) as exc:
+        raise HTTPException(status_code=422, detail="Invalid monitoring snapshot") from exc
+    snapshot = dict(payload)
+    snapshot["hostname"] = agent["hostname"]
+    snapshot.setdefault("collected_at", "")
+    if snapshot["collected_at"]:
+        evaluate_alerts(snapshot)
+    return {"accepted": True, "agent_id": agent["agent_id"]}
+
+
+@app.get("/api/overview", dependencies=[Depends(require_admin)])
 def overview() -> dict[str, Any]:
-    return {"snapshot": database.latest_snapshot(), "history": database.history(24), "alerts": database.list_alerts(8)}
+    systems = fleet.list_systems()
+    return {"snapshot": database.latest_snapshot(), "history": database.history(24),
+            "alerts": database.list_alerts(8), "systems": systems}
 
 
-@app.get("/api/systems")
+@app.get("/api/systems", dependencies=[Depends(require_admin)])
 def systems() -> list[dict[str, Any]]:
+    registered = fleet.list_systems()
+    if registered:
+        return registered
     snapshot = database.latest_snapshot()
     if not snapshot:
         return []
     return [{
-        "id": snapshot["hostname"], "hostname": snapshot["hostname"], "platform": snapshot["platform"],
-        "status": "online", "last_seen": snapshot["collected_at"],
+        "id": snapshot["hostname"], "hostname": snapshot["hostname"], "display_name": snapshot["hostname"],
+        "platform": snapshot["platform"], "status": "online", "last_seen": snapshot["collected_at"],
         "cpu_percent": snapshot["cpu_percent"], "memory_percent": snapshot["memory_percent"], "disk_percent": snapshot["disk_percent"],
     }]
 
 
-@app.post("/api/collect")
+@app.post("/api/collect", dependencies=[Depends(require_admin)])
 def collect() -> dict[str, Any]:
     snapshot = collect_snapshot()
     database.save_snapshot(snapshot)
@@ -88,17 +147,17 @@ def collect() -> dict[str, Any]:
     return snapshot
 
 
-@app.get("/api/history")
+@app.get("/api/history", dependencies=[Depends(require_admin)])
 def get_history(limit: int = 30) -> list[dict[str, Any]]:
     return database.history(max(1, min(limit, 120)))
 
 
-@app.get("/api/alerts")
+@app.get("/api/alerts", dependencies=[Depends(require_admin)])
 def alerts() -> list[dict[str, Any]]:
     return database.list_alerts(50)
 
 
-@app.post("/api/alerts/{alert_id}/acknowledge")
+@app.post("/api/alerts/{alert_id}/acknowledge", dependencies=[Depends(require_admin)])
 def acknowledge(alert_id: int) -> dict[str, bool]:
     if not database.acknowledge_alert(alert_id):
         raise HTTPException(status_code=404, detail="Alert not found")
