@@ -5,7 +5,6 @@ import argparse
 import json
 import os
 import platform
-import secrets
 import socket
 import subprocess
 import time
@@ -107,7 +106,7 @@ def run_once(cfg: dict[str, str]) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description="SysGuard lightweight Windows monitoring agent")
     parser.add_argument("--server", help="Central SysGuard URL, for example https://monitor.example.com")
-    parser.add_argument("--enrollment-token", help="One-time enrollment token configured on the hub")
+    parser.add_argument("--enrollment-token", help="Shared enrollment secret configured on the hub")
     parser.add_argument("--name", help="Optional friendly name shown in the dashboard")
     parser.add_argument("--once", action="store_true", help="Collect and send one report, then exit")
     parser.add_argument("--interval", type=int, default=DEFAULT_INTERVAL, help="Reporting interval in seconds (30–3600)")
