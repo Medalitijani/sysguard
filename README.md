@@ -1,51 +1,87 @@
 # SysGuard
 
-**Local-first Windows infrastructure monitoring dashboard** built with Python, FastAPI, SQLite, psutil and PowerShell.
+**Local-first Windows infrastructure monitoring and diagnostics**
 
-SysGuard collects health metrics from the machine on which it runs and presents them in a lightweight web dashboard. It is designed as a practical systems-administration portfolio project and runs locally rather than requiring a hosted monitoring service.
+SysGuard is a lightweight monitoring dashboard that collects health indicators from the workstation it runs on. It is designed as a practical systems-administration portfolio project: simple to run, transparent about what it checks, and intentionally local-first.
 
 ## Features
-- CPU, memory, disk and uptime metrics
-- Host and operating-system inventory
-- Network interface inventory and connectivity check
-- Windows service status overview
-- Threshold-based alerts with acknowledgement
-- SQLite history for metric snapshots
-- FastAPI JSON endpoints and interactive dashboard
 
-## Requirements
-- Windows 10/11 (recommended for the PowerShell service collector)
-- Python 3.10 or newer
+- CPU utilization, physical memory, disk capacity and system uptime
+- Hostname, operating system, processor and network-interface inventory
+- ICMP reachability check to `1.1.1.1` with measured response time
+- Windows service inspection (stopped services)
+- Resource history persisted in SQLite
+- Threshold alerts for high CPU, memory, disk usage and connectivity failures
+- Responsive browser dashboard and documented FastAPI endpoints
+- Read-only PowerShell inventory script for exporting a Windows host report
 
-## Quick start (Windows PowerShell)
+## Technology
+
+Python · FastAPI · psutil · SQLite · PowerShell · HTML · CSS · JavaScript · pytest
+
+## Run on Windows
+
+1. Install Python 3.10 or newer.
+2. Download or clone this repository.
+3. Double-click `run_sysguard.bat`.
+4. Open **http://127.0.0.1:8765** in your browser.
+
+The launcher creates a virtual environment, installs the dependencies and starts the local server.
+
+## Run manually
+
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\Activate.ps1
-pip install -r requirements.txt
-uvicorn app.main:app --host 127.0.0.1 --port 8000
+py -3 -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
-Then open **http://127.0.0.1:8000**. Keep the server bound to `127.0.0.1` unless you have deliberately configured network access and authentication.
 
-## Run tests
+Then open http://127.0.0.1:8765.
+
+## API
+
+| Method | Endpoint | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | Application health and version |
+| GET | `/api/overview` | Latest snapshot, recent history and alerts |
+| GET | `/api/systems` | Monitored host summary |
+| POST | `/api/collect` | Run a fresh metrics collection |
+| GET | `/api/history?limit=30` | Retrieve up to 120 historical samples |
+| GET | `/api/alerts` | Retrieve recent alerts |
+| POST | `/api/alerts/{alert_id}/acknowledge` | Acknowledge an alert |
+
+Interactive API documentation is available at **/docs** while the local server is running.
+
+## Windows inventory script
+
+The standalone PowerShell collector exports a JSON inventory report:
+
+```powershell
+.\scripts\collect_windows.ps1
+```
+
+By default, the report is written to `reports/windows-inventory.json`. The script is read-only: it does not modify services, accounts, firewall rules, registry settings or system configuration.
+
+## Tests
+
 ```powershell
 python -m pytest -q
 ```
 
-## API
-- `GET /api/health` — application health
-- `GET /api/overview` — latest snapshot, recent history and alerts
-- `GET /api/systems` — monitored host summary
-- `POST /api/collect` — run a fresh host metrics collection
-- `GET /api/history` — recent metric history
-- `GET /api/alerts` — recent alerts
-- `POST /api/alerts/{alert_id}/acknowledge` — acknowledge an alert
-- `GET /docs` — interactive API documentation
+The test suite covers API health, dashboard delivery and the history response shape.
 
-## Configuration
-Copy `.env.example` to `.env` to set `SYSGUARD_DB`, the SQLite database path. The default is `data/sysguard.db`.
+## Data and security
 
-## Notes and limitations
-SysGuard is an educational portfolio demonstration, not an enterprise monitoring or security product. It does not provide authentication, remote fleet management, alert delivery, or tamper-resistant auditing. Keep it on localhost and do not expose it directly to the public internet.
+- Monitoring data is stored locally in `data/sysguard.db`.
+- Local database and report files are excluded from Git.
+- The server binds to `127.0.0.1` by default. Do not expose this demo directly to the public internet; it has no authentication or remote-access controls.
+- The connectivity check uses an ICMP ping to `1.1.1.1`; a failed ping can also reflect network policy or ICMP filtering, not only a complete internet outage.
 
-**Version:** 0.1.0  
-**License:** MIT
+## Project status
+
+Portfolio demonstration — version **0.1.0**.
+
+## License
+
+MIT
