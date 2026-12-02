@@ -33,7 +33,9 @@ python -m pytest -q
 
 ## API
 - `GET /api/health` — application health
-- `GET /api/metrics` — collect and return current host metrics
+- `GET /api/overview` — latest snapshot, recent history and alerts
+- `GET /api/systems` — monitored host summary
+- `POST /api/collect` — run a fresh host metrics collection
 - `GET /api/history` — recent metric history
 - `GET /api/alerts` — recent alerts
 - `POST /api/alerts/{alert_id}/acknowledge` — acknowledge an alert
