@@ -109,3 +109,12 @@ def list_systems(online_seconds: int = 180) -> list[dict[str, Any]]:
             "snapshot": snapshot,
         })
     return systems
+
+
+def history_for_agent(agent_id: str, limit: int = 24) -> list[dict[str, Any]]:
+    with database.session() as conn:
+        rows = conn.execute(
+            "SELECT collected_at,cpu_percent,memory_percent,disk_percent FROM snapshots WHERE agent_id=? ORDER BY id DESC LIMIT ?",
+            (agent_id, max(1, min(limit, 120))),
+        ).fetchall()
+    return [dict(row) for row in reversed(rows)]
