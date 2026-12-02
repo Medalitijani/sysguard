@@ -16,7 +16,7 @@ from . import database, fleet
 from .collector import collect_snapshot
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
-APP_VERSION = "0.2.0"
+APP_VERSION = "0.2.1"
 security = HTTPBasic(auto_error=False)
 
 
@@ -120,8 +120,9 @@ def receive_agent_report(payload: dict[str, Any], authorization: str | None = He
 @app.get("/api/overview", dependencies=[Depends(require_admin)])
 def overview() -> dict[str, Any]:
     systems = fleet.list_systems()
-    return {"snapshot": database.latest_snapshot(), "history": database.history(24),
-            "alerts": database.list_alerts(8), "systems": systems}
+    snapshot = database.latest_snapshot()
+    history = fleet.history_for_agent(snapshot["agent_id"], 24) if snapshot and snapshot.get("agent_id") else database.history(24)
+    return {"snapshot": snapshot, "history": history, "alerts": database.list_alerts(8), "systems": systems}
 
 
 @app.get("/api/systems", dependencies=[Depends(require_admin)])
