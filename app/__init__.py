@@ -1,0 +1,1 @@
+"""SysGuard infrastructure monitoring application."""
