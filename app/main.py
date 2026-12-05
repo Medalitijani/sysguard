@@ -187,6 +187,8 @@ def overview() -> dict[str, Any]:
     systems = fleet.list_systems()
     # Prefer the newest remote-agent report; fall back to the local hub snapshot.
     snapshot = fleet.latest_snapshot() or database.latest_snapshot()
+    if snapshot and snapshot.get("agent_id"):
+        snapshot["thresholds"] = fleet.thresholds_for_agent(snapshot["agent_id"])
     history = fleet.history_for_agent(snapshot["agent_id"], 24) if snapshot and snapshot.get("agent_id") else database.history(24)
     return {"snapshot": snapshot, "history": history, "alerts": database.list_alerts(8), "systems": systems}
 
