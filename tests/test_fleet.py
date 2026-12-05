@@ -177,6 +177,7 @@ def test_offline_alert_opens_and_resolves_after_heartbeat_returns(tmp_path, monk
             old_seen = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
             conn.execute("UPDATE agents SET last_seen=? WHERE hostname=?", (old_seen, "PC-RECOVERY"))
 
+        client.get("/api/systems")
         alerts = client.get("/api/alerts").json()
         offline = next(a for a in alerts if "Agent offline" in a["title"])
         assert offline["status"] == "open"
