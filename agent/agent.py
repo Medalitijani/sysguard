@@ -5,6 +5,7 @@ import argparse
 import json
 import os
 import platform
+import re
 import socket
 import subprocess
 import time
@@ -35,6 +36,49 @@ def request_json(url: str, payload: dict[str, Any], headers: dict[str, str] | No
         return json.loads(response.read().decode("utf-8"))
 
 
+def default_gateway() -> str | None:
+    if platform.system() != "Windows":
+        return None
+    command = [
+        "powershell", "-NoProfile", "-NonInteractive", "-Command",
+        "Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1 -ExpandProperty NextHop",
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=3, check=False)
+        lines = result.stdout.strip().splitlines()
+        return lines[0].strip() if result.returncode == 0 and lines else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def dns_check() -> dict[str, Any]:
+    hostname = "example.com"
+    started = time.perf_counter()
+    try:
+        addresses = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
+        return {"hostname": hostname, "resolved": bool(addresses), "latency_ms": round((time.perf_counter() - started) * 1000, 1)}
+    except OSError:
+        return {"hostname": hostname, "resolved": False, "latency_ms": None}
+
+
+def network_check() -> dict[str, Any]:
+    target = "1.1.1.1"
+    windows = platform.system() == "Windows"
+    command = ["ping", "-n", "3", "-w", "1000", target] if windows else ["ping", "-c", "3", "-W", "1", target]
+    started = time.perf_counter()
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=4.5, check=False)
+        output = result.stdout + result.stderr
+        match = re.search(r"Received\\s*=\\s*(\\d+)", output, re.IGNORECASE) if windows else re.search(r"(\\d+)\\s+received", output, re.IGNORECASE)
+        received = int(match.group(1)) if match else (3 if result.returncode == 0 else 0)
+        loss = round((3 - min(3, received)) / 3 * 100, 1)
+        reachable = received > 0
+        latency = round((time.perf_counter() - started) * 1000 / max(1, received), 1) if reachable else None
+        return {"target": target, "reachable": reachable, "latency_ms": latency, "packet_loss_percent": loss, "packets_sent": 3, "packets_received": received}
+    except (OSError, subprocess.SubprocessError):
+        return {"target": target, "reachable": False, "latency_ms": None, "packet_loss_percent": 100.0, "packets_sent": 3, "packets_received": 0}
+
+
 def collect_snapshot() -> dict[str, Any]:
     cpu = psutil.cpu_percent(interval=0.2)
     memory = psutil.virtual_memory()
@@ -45,16 +89,9 @@ def collect_snapshot() -> dict[str, Any]:
     for name, stats in psutil.net_if_stats().items():
         ipv4 = [item.address for item in psutil.net_if_addrs().get(name, []) if item.family == socket.AF_INET]
         interfaces.append({"name": name, "is_up": stats.isup, "speed_mbps": stats.speed or None, "ipv4": ipv4})
-    check = {"target": "1.1.1.1", "reachable": False, "latency_ms": None}
-    ping_flag = "-n" if platform.system() == "Windows" else "-c"
-    started = time.perf_counter()
-    try:
-        result = subprocess.run(["ping", ping_flag, "1", "-w", "1200", "1.1.1.1"], capture_output=True, timeout=2.5, check=False)
-        check["reachable"] = result.returncode == 0
-        if check["reachable"]:
-            check["latency_ms"] = round((time.perf_counter() - started) * 1000, 1)
-    except (OSError, subprocess.SubprocessError):
-        pass
+    check = network_check()
+    gateway = default_gateway()
+    dns = dns_check()
     services = []
     if platform.system() == "Windows":
         command = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
@@ -81,7 +118,7 @@ def collect_snapshot() -> dict[str, Any]:
         "disk_total_gb": round(disk.total / (1024 ** 3), 2),
         "disk_used_gb": round(disk.used / (1024 ** 3), 2), "disk_percent": disk.percent,
         "uptime_seconds": max(0, int(time.time() - psutil.boot_time())), "boot_time": boot.isoformat(),
-        "network_interfaces": interfaces, "network_check": check, "stopped_services": services,
+        "network_interfaces": interfaces, "network_check": check, "default_gateway": gateway, "dns_check": dns, "stopped_services": services,
     }
 
 
