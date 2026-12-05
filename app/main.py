@@ -120,7 +120,8 @@ def receive_agent_report(payload: dict[str, Any], authorization: str | None = He
 @app.get("/api/overview", dependencies=[Depends(require_admin)])
 def overview() -> dict[str, Any]:
     systems = fleet.list_systems()
-    snapshot = database.latest_snapshot()
+    # Prefer the newest remote-agent report; fall back to the local hub snapshot.
+    snapshot = fleet.latest_snapshot() or database.latest_snapshot()
     history = fleet.history_for_agent(snapshot["agent_id"], 24) if snapshot and snapshot.get("agent_id") else database.history(24)
     return {"snapshot": snapshot, "history": history, "alerts": database.list_alerts(8), "systems": systems}
 
