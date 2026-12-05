@@ -18,7 +18,7 @@ def _windows_services() -> list[dict[str, str]]:
         return []
     command = [
         "powershell", "-NoProfile", "-NonInteractive", "-Command",
-        "Get-CimInstance Win32_Service | Where-Object {$_.StartMode -eq 'Auto' -and $_.State -ne 'Running'} | Select-Object -First 12 Name,DisplayName,State | ConvertTo-Json -Compress",
+        "Get-CimInstance Win32_Service | Where-Object {$_.StartMode -eq 'Auto' -and $_.State -ne 'Running'} | Select-Object Name,DisplayName,State | ConvertTo-Json -Compress",
     ]
     try:
         completed = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
