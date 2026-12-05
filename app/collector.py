@@ -85,6 +85,29 @@ def _ping_gateway() -> dict[str, Any]:
         return {"target": target, "reachable": False, "latency_ms": None, "packet_loss_percent": 100.0, "packets_sent": 3, "packets_received": 0}
 
 
+_last_network_io: tuple[float, int, int] | None = None
+
+
+def _network_io_rates() -> dict[str, Any]:
+    global _last_network_io
+    counters = psutil.net_io_counters()
+    now = time.monotonic()
+    sent, received = int(counters.bytes_sent), int(counters.bytes_recv)
+    upload = download = None
+    if _last_network_io:
+        previous_time, previous_sent, previous_received = _last_network_io
+        elapsed = max(0.001, now - previous_time)
+        upload = round(max(0, sent - previous_sent) / elapsed, 1)
+        download = round(max(0, received - previous_received) / elapsed, 1)
+    _last_network_io = (now, sent, received)
+    return {
+        "bytes_sent": sent,
+        "bytes_received": received,
+        "upload_bytes_per_sec": upload,
+        "download_bytes_per_sec": download,
+    }
+
+
 def collect_snapshot() -> dict[str, Any]:
     cpu_percent = psutil.cpu_percent(interval=0.15)
     virtual = psutil.virtual_memory()
@@ -98,6 +121,7 @@ def collect_snapshot() -> dict[str, Any]:
         addresses = [a.address for a in addrs.get(name, []) if a.family == socket.AF_INET]
         interfaces.append({"name": name, "is_up": info.isup, "speed_mbps": info.speed or None, "ipv4": addresses})
     cpu_freq = psutil.cpu_freq()
+    network_io = _network_io_rates()
     return {
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "hostname": socket.gethostname(),
@@ -119,6 +143,7 @@ def collect_snapshot() -> dict[str, Any]:
         "uptime_seconds": max(0, int(time.time() - psutil.boot_time())),
         "boot_time": boot_time.isoformat(),
         "network_interfaces": interfaces,
+        "network_io": network_io,
         "network_check": _ping_gateway(),
         "default_gateway": _default_gateway(),
         "dns_check": _dns_check(),
