@@ -68,7 +68,7 @@ $env:SYSGUARD_BIND_HOST = "0.0.0.0"
 
 Then launch SysGuard from that same PowerShell session. Allow inbound TCP 8765 only from the trusted LAN. Do not expose the hub directly to the public internet; use HTTPS or a private VPN when traffic crosses an untrusted network.
 
-On each monitored Windows PC, run the agent from PowerShell. If you installed the application, the executable is in the SysGuard installation folder:
+On each monitored Windows PC, open PowerShell in the SysGuard installation folder (normally `%LOCALAPPDATA%\\Programs\\SysGuard`) and run the agent:
 
 ```powershell
 .\SysGuardAgent.exe --server http://HUB-IP:8765 --enrollment-token YOUR-ENROLLMENT-SECRET --name "Office-PC-01"
