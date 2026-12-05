@@ -9,7 +9,7 @@ import uvicorn
 
 
 def _open_dashboard() -> None:
-    webbrowser.open("http://127.0.0.1:8765", new=2)
+    webbrowser.open(f"http://127.0.0.1:{os.getenv('SYSGUARD_PORT', '8765')}", new=2)
 
 
 def main() -> None:
