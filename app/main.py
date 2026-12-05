@@ -94,7 +94,7 @@ def evaluate_alerts(snapshot: dict[str, Any]) -> None:
         (snapshot.get("cpu_percent", 0) >= thresholds["cpu"], "warning", "High CPU usage", f"CPU utilization is {snapshot.get('cpu_percent', 0)}% (threshold {thresholds['cpu']}%).", "cpu-high"),
         (snapshot.get("memory_percent", 0) >= thresholds["memory"], "warning", "High memory usage", f"Memory utilization is {snapshot.get('memory_percent', 0)}% (threshold {thresholds['memory']}%).", "memory-high"),
         (snapshot.get("disk_percent", 0) >= thresholds["disk"], "critical", "Low disk capacity", f"System disk utilization is {snapshot.get('disk_percent', 0)}% (threshold {thresholds['disk']}%).", "disk-critical"),
-        (not snapshot.get("network_check", {}).get("reachable", True), "warning", "Connectivity check failed", f"No response received from {snapshot.get('network_check', {}).get('target', 'network target')}.", "network-check-failed"),
+        (not snapshot.get("network_check", {}).get("reachable", True) and not snapshot.get("dns_check", {}).get("resolved", False), "warning", "Connectivity check failed", "Both external ICMP reachability and DNS resolution are failing.", "network-check-failed"),
     ]
     for condition, severity, title, details, key in rules:
         fingerprint = _fingerprint(f"{hostname}:{key}")
