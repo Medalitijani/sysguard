@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import csv
+import io
 import hashlib
 import logging
 import os
@@ -12,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from fastapi import Depends, FastAPI, Header, HTTPException
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
 
@@ -250,3 +252,18 @@ def set_agent_thresholds(agent_id: str, payload: dict[str, Any]) -> dict[str, An
     if thresholds is None:
         raise HTTPException(status_code=404, detail="Agent not found")
     return {"agent_id": agent_id, "thresholds": thresholds}
+
+
+@app.get("/api/export/snapshots.csv", dependencies=[Depends(require_admin)])
+def export_snapshots_csv() -> Response:
+    rows = database.export_snapshots()
+    output = io.StringIO()
+    fields = ["id", "collected_at", "hostname", "cpu_percent", "memory_percent", "disk_percent", "agent_id"]
+    writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
+    writer.writeheader()
+    writer.writerows(rows)
+    return Response(
+        content=output.getvalue(),
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="sysguard-monitoring-history.csv"'},
+    )
