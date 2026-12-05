@@ -28,8 +28,15 @@ def initialize() -> None:
             registered_at TEXT NOT NULL,
             last_seen TEXT,
             enabled INTEGER NOT NULL DEFAULT 1,
-            agent_version TEXT NOT NULL DEFAULT '1.0.0'
+            agent_version TEXT NOT NULL DEFAULT '1.0.0',
+            cpu_threshold REAL NOT NULL DEFAULT 90,
+            memory_threshold REAL NOT NULL DEFAULT 90,
+            disk_threshold REAL NOT NULL DEFAULT 90
         )""")
+        agent_columns = {row["name"] for row in conn.execute("PRAGMA table_info(agents)")}
+        for column in ("cpu_threshold", "memory_threshold", "disk_threshold"):
+            if column not in agent_columns:
+                conn.execute(f"ALTER TABLE agents ADD COLUMN {column} REAL NOT NULL DEFAULT 90")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_snapshots_agent_id ON snapshots(agent_id, id DESC)")
 
 
@@ -104,7 +111,7 @@ def list_systems(online_seconds: int = 180) -> list[dict[str, Any]]:
     with database.session() as conn:
         rows = conn.execute("""
             SELECT a.agent_id,a.hostname,a.display_name,a.registered_at,a.last_seen,a.enabled,
-                   s.payload
+                   a.cpu_threshold,a.memory_threshold,a.disk_threshold,s.payload
             FROM agents a
             LEFT JOIN snapshots s ON s.id=(
                 SELECT id FROM snapshots WHERE agent_id=a.agent_id ORDER BY id DESC LIMIT 1
@@ -125,6 +132,7 @@ def list_systems(online_seconds: int = 180) -> list[dict[str, Any]]:
             "id": row["agent_id"], "agent_id": row["agent_id"], "hostname": row["hostname"],
             "display_name": row["display_name"], "status": status, "last_seen": last_seen,
             "registered_at": row["registered_at"],
+            "thresholds": {"cpu": row["cpu_threshold"], "memory": row["memory_threshold"], "disk": row["disk_threshold"]},
             "cpu_percent": snapshot.get("cpu_percent") if snapshot else None,
             "memory_percent": snapshot.get("memory_percent") if snapshot else None,
             "disk_percent": snapshot.get("disk_percent") if snapshot else None,
@@ -148,3 +156,46 @@ def disable_agent(agent_id: str) -> bool:
     with database.session() as conn:
         cur = conn.execute("UPDATE agents SET enabled=0 WHERE agent_id=? AND enabled=1", (agent_id,))
         return cur.rowcount > 0
+
+
+def thresholds_for_agent(agent_id: str | None) -> dict[str, float]:
+    defaults = {"cpu": 90.0, "memory": 90.0, "disk": 90.0}
+    if not agent_id:
+        return defaults
+    with database.session() as conn:
+        row = conn.execute(
+            "SELECT cpu_threshold,memory_threshold,disk_threshold FROM agents WHERE agent_id=?",
+            (agent_id,),
+        ).fetchone()
+    if not row:
+        return defaults
+    return {"cpu": row["cpu_threshold"], "memory": row["memory_threshold"], "disk": row["disk_threshold"]}
+
+
+def update_thresholds(agent_id: str, values: dict[str, Any]) -> dict[str, float] | None:
+    columns = {"cpu": "cpu_threshold", "memory": "memory_threshold", "disk": "disk_threshold"}
+    updates: dict[str, float] = {}
+    for key, column in columns.items():
+        if key not in values:
+            continue
+        value = values[key]
+        if isinstance(value, bool):
+            raise ValueError(f"{key} threshold must be between 1 and 100")
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{key} threshold must be between 1 and 100") from exc
+        if not math.isfinite(number) or not 1 <= number <= 100:
+            raise ValueError(f"{key} threshold must be between 1 and 100")
+        updates[column] = number
+    if not updates:
+        raise ValueError("Provide at least one threshold: cpu, memory or disk")
+    assignments = ",".join(f"{column}=?" for column in updates)
+    with database.session() as conn:
+        cur = conn.execute(
+            f"UPDATE agents SET {assignments} WHERE agent_id=?",
+            (*updates.values(), agent_id),
+        )
+        if cur.rowcount == 0:
+            return None
+    return thresholds_for_agent(agent_id)
