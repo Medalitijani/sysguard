@@ -69,7 +69,7 @@ def network_check() -> dict[str, Any]:
     try:
         result = subprocess.run(command, capture_output=True, text=True, timeout=4.5, check=False)
         output = result.stdout + result.stderr
-        match = re.search(r"Received\\s*=\\s*(\\d+)", output, re.IGNORECASE) if windows else re.search(r"(\\d+)\\s+received", output, re.IGNORECASE)
+        match = re.search(r"Received\s*=\s*(\d+)", output, re.IGNORECASE) if windows else re.search(r"(\d+)\s+received", output, re.IGNORECASE)
         received = int(match.group(1)) if match else (3 if result.returncode == 0 else 0)
         loss = round((3 - min(3, received)) / 3 * 100, 1)
         reachable = received > 0
