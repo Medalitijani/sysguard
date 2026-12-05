@@ -1,0 +1,32 @@
+"""Windows desktop entry point for the bundled SysGuard local hub."""
+from __future__ import annotations
+
+import os
+import threading
+import webbrowser
+
+import uvicorn
+
+
+def _open_dashboard() -> None:
+    webbrowser.open("http://127.0.0.1:8765", new=2)
+
+
+def main() -> None:
+    host = "127.0.0.1"
+    port = int(os.getenv("SYSGUARD_PORT", "8765"))
+    url = f"http://{host}:{port}"
+    print("=" * 58)
+    print(" SysGuard — Windows Infrastructure Monitor")
+    print("=" * 58)
+    print(f" Dashboard: {url}")
+    print(" Data:      %LOCALAPPDATA%\\SysGuard\\data")
+    print(" Keep this window open while using SysGuard.")
+    print(" Press Ctrl+C to stop the local monitoring hub.")
+    print("=" * 58)
+    threading.Timer(1.5, _open_dashboard).start()
+    uvicorn.run("app.main:app", host=host, port=port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()
