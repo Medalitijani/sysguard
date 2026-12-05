@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
 import platform
 import re
@@ -13,11 +14,12 @@ import urllib.error
 import urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
+from logging.handlers import RotatingFileHandler
 from typing import Any
 
 import psutil
 
-AGENT_VERSION = "1.0.0"
+AGENT_VERSION = "2.0.0"
 DEFAULT_INTERVAL = 60
 
 
@@ -141,6 +143,17 @@ def run_once(cfg: dict[str, str]) -> None:
 
 
 def main() -> None:
+    log_dir = config_path().parent / "logs"
+    log_dir.mkdir(parents=True, exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(message)s",
+        handlers=[
+            logging.StreamHandler(),
+            RotatingFileHandler(log_dir / "agent.log", maxBytes=1_000_000, backupCount=3, encoding="utf-8"),
+        ],
+    )
+    logger = logging.getLogger("sysguard.agent")
     parser = argparse.ArgumentParser(description="SysGuard lightweight Windows monitoring agent")
     parser.add_argument("--server", help="Central SysGuard URL, for example https://monitor.example.com")
     parser.add_argument("--enrollment-token", help="Shared enrollment secret configured on the hub")
@@ -155,7 +168,7 @@ def main() -> None:
         cfg = enroll(args.server, args.enrollment_token, args.name)
         cfg["interval_seconds"] = max(30, min(args.interval, 3600))
         path.write_text(json.dumps(cfg, indent=2), encoding="utf-8")
-        print(f"Enrolled {socket.gethostname()} with SysGuard hub {cfg['server_url']}")
+        logger.info("Enrolled %s with SysGuard hub %s", socket.gethostname(), cfg["server_url"])
     else:
         if not path.exists():
             parser.error("Agent is not enrolled. Supply --server and --enrollment-token first.")
@@ -164,9 +177,9 @@ def main() -> None:
     while True:
         try:
             run_once(cfg)
-            print(datetime.now().strftime("%Y-%m-%d %H:%M:%S"), "report sent")
+            logger.info("Monitoring report sent")
         except (urllib.error.URLError, TimeoutError, ValueError, KeyError) as exc:
-            print("Report failed:", exc)
+            logger.warning("Report failed: %s", exc)
         if args.once:
             break
         time.sleep(interval)
