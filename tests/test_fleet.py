@@ -214,3 +214,62 @@ def test_disabling_agent_revokes_token_and_preserves_registration(tmp_path, monk
         assert rejected.status_code == 401
         systems = client.get("/api/systems").json()
         assert systems[0]["status"] == "disabled"
+
+
+def test_per_agent_thresholds_trigger_and_resolve_alerts(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "thresholds.db")
+    monkeypatch.setenv("SYSGUARD_ENROLLMENT_TOKEN", "test-enrollment-secret")
+    with TestClient(app) as client:
+        enrolled = client.post(
+            "/api/agents/enroll",
+            headers={"X-Enrollment-Token": "test-enrollment-secret"},
+            json={"hostname": "PC-THRESHOLD"},
+        )
+        agent_id = enrolled.json()["agent_id"]
+        token = enrolled.json()["agent_token"]
+        configured = client.patch(
+            f"/api/agents/{agent_id}/thresholds",
+            json={"cpu": 80, "memory": 85},
+        )
+        assert configured.status_code == 200
+        assert configured.json()["thresholds"]["cpu"] == 80
+
+        snapshot = {
+            "collected_at": datetime.now(timezone.utc).isoformat(),
+            "cpu_percent": 82,
+            "memory_percent": 30,
+            "disk_percent": 40,
+            "network_check": {"reachable": True},
+            "stopped_services": [],
+        }
+        assert client.post(
+            "/api/agents/report",
+            headers={"Authorization": "Bearer " + token},
+            json=snapshot,
+        ).status_code == 200
+        alerts = client.get("/api/alerts").json()
+        cpu_alert = next(a for a in alerts if "High CPU usage" in a["title"])
+        assert cpu_alert["status"] == "open"
+
+        snapshot["cpu_percent"] = 20
+        snapshot["collected_at"] = datetime.now(timezone.utc).isoformat()
+        client.post("/api/agents/report", headers={"Authorization": "Bearer " + token}, json=snapshot)
+        alerts = client.get("/api/alerts").json()
+        resolved = next(a for a in alerts if a["id"] == cpu_alert["id"])
+        assert resolved["status"] == "resolved"
+
+
+def test_per_agent_thresholds_reject_invalid_values(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "bad-thresholds.db")
+    monkeypatch.setenv("SYSGUARD_ENROLLMENT_TOKEN", "test-enrollment-secret")
+    with TestClient(app) as client:
+        enrolled = client.post(
+            "/api/agents/enroll",
+            headers={"X-Enrollment-Token": "test-enrollment-secret"},
+            json={"hostname": "PC-BAD-THRESHOLD"},
+        )
+        response = client.patch(
+            f"/api/agents/{enrolled.json()['agent_id']}/thresholds",
+            json={"cpu": 150},
+        )
+        assert response.status_code == 422
