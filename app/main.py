@@ -95,11 +95,13 @@ def evaluate_alerts(snapshot: dict[str, Any]) -> None:
     now = snapshot.get("collected_at") or datetime.now(timezone.utc).isoformat()
     hostname = str(snapshot.get("hostname", "Unknown host"))
     thresholds = fleet.thresholds_for_agent(snapshot.get("agent_id"))
+    network = snapshot.get("network_check") if isinstance(snapshot.get("network_check"), dict) else {}
+    dns = snapshot.get("dns_check") if isinstance(snapshot.get("dns_check"), dict) else {}
     rules = [
         (snapshot.get("cpu_percent", 0) >= thresholds["cpu"], "warning", "High CPU usage", f"CPU utilization is {snapshot.get('cpu_percent', 0)}% (threshold {thresholds['cpu']}%).", "cpu-high"),
         (snapshot.get("memory_percent", 0) >= thresholds["memory"], "warning", "High memory usage", f"Memory utilization is {snapshot.get('memory_percent', 0)}% (threshold {thresholds['memory']}%).", "memory-high"),
         (snapshot.get("disk_percent", 0) >= thresholds["disk"], "critical", "Low disk capacity", f"System disk utilization is {snapshot.get('disk_percent', 0)}% (threshold {thresholds['disk']}%).", "disk-critical"),
-        (not snapshot.get("network_check", {}).get("reachable", True) and not snapshot.get("dns_check", {}).get("resolved", False), "warning", "Connectivity check failed", "Both external ICMP reachability and DNS resolution are failing.", "network-check-failed"),
+        (not network.get("reachable", True) and not dns.get("resolved", False), "warning", "Connectivity check failed", "Both external ICMP reachability and DNS resolution are failing.", "network-check-failed"),
     ]
     for condition, severity, title, details, key in rules:
         fingerprint = _fingerprint(f"{hostname}:{key}")
@@ -109,7 +111,12 @@ def evaluate_alerts(snapshot: dict[str, Any]) -> None:
             database.resolve_alert(fingerprint, now)
 
     active_services = set()
-    for service in snapshot.get("stopped_services", []):
+    services = snapshot.get("stopped_services", [])
+    if not isinstance(services, list):
+        services = []
+    for service in services:
+        if not isinstance(service, dict):
+            continue
         name = str(service.get("name", "")).strip()
         if not name:
             continue
