@@ -7,6 +7,8 @@ import webbrowser
 
 import uvicorn
 
+from app.main import app
+
 
 def _open_dashboard() -> None:
     webbrowser.open(f"http://127.0.0.1:{os.getenv('SYSGUARD_PORT', '8765')}", new=2)
@@ -26,7 +28,7 @@ def main() -> None:
     print(" Press Ctrl+C to stop the local monitoring hub.")
     print("=" * 58)
     threading.Timer(1.5, _open_dashboard).start()
-    uvicorn.run("app.main:app", host=host, port=port, log_level="info")
+    uvicorn.run(app, host=host, port=port, log_level="info")
 
 
 if __name__ == "__main__":
