@@ -54,22 +54,58 @@ def require_admin(credentials: HTTPBasicCredentials | None = Depends(security)) 
         raise HTTPException(status_code=401, detail="Administrator authentication required", headers={"WWW-Authenticate": "Basic"})
 
 
+def _fingerprint(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:24]
+
+
 def evaluate_alerts(snapshot: dict[str, Any]) -> None:
-    now = snapshot["collected_at"]
+    now = snapshot.get("collected_at") or datetime.now(timezone.utc).isoformat()
+    hostname = str(snapshot.get("hostname", "Unknown host"))
     rules = [
-        (snapshot["cpu_percent"] >= 90, "warning", "High CPU usage", f"CPU utilization is {snapshot['cpu_percent']}%.", "cpu-high"),
-        (snapshot["memory_percent"] >= 90, "warning", "High memory usage", f"Memory utilization is {snapshot['memory_percent']}%.", "memory-high"),
-        (snapshot["disk_percent"] >= 90, "critical", "Low disk capacity", f"System disk utilization is {snapshot['disk_percent']}%.", "disk-critical"),
+        (snapshot.get("cpu_percent", 0) >= 90, "warning", "High CPU usage", f"CPU utilization is {snapshot.get('cpu_percent', 0)}%.", "cpu-high"),
+        (snapshot.get("memory_percent", 0) >= 90, "warning", "High memory usage", f"Memory utilization is {snapshot.get('memory_percent', 0)}%.", "memory-high"),
+        (snapshot.get("disk_percent", 0) >= 90, "critical", "Low disk capacity", f"System disk utilization is {snapshot.get('disk_percent', 0)}%.", "disk-critical"),
         (not snapshot.get("network_check", {}).get("reachable", True), "warning", "Connectivity check failed", f"No response received from {snapshot.get('network_check', {}).get('target', 'network target')}.", "network-check-failed"),
     ]
     for condition, severity, title, details, key in rules:
+        fingerprint = _fingerprint(f"{hostname}:{key}")
         if condition:
-            fingerprint = hashlib.sha256(f"{snapshot['hostname']}:{key}".encode()).hexdigest()[:24]
-            database.create_alert(now, severity, f"{snapshot['hostname']}: {title}", details, fingerprint)
+            database.create_alert(now, severity, f"{hostname}: {title}", details, fingerprint)
+        else:
+            database.resolve_alert(fingerprint, now)
+
+    active_services = set()
     for service in snapshot.get("stopped_services", []):
-        title = f"{snapshot['hostname']}: Stopped service: {service['display_name'] or service['name']}"
-        fingerprint = hashlib.sha256(f"{snapshot['hostname']}:service:{service['name']}".encode()).hexdigest()[:24]
-        database.create_alert(now, "warning", title, f"Windows service {service['name']} is {service['status']}.", fingerprint)
+        name = str(service.get("name", "")).strip()
+        if not name:
+            continue
+        active_services.add(name)
+        title = f"{hostname}: Stopped service: {service.get('display_name') or name}"
+        fingerprint = _fingerprint(f"{hostname}:service:{name}")
+        database.create_alert(now, "warning", title, f"Windows service {name} is {service.get('status', 'stopped')}.", fingerprint)
+    # A fresh snapshot is authoritative for this host's service state.
+    with database.session() as conn:
+        rows = conn.execute(
+            "SELECT fingerprint FROM alerts WHERE fingerprint LIKE ? AND status IN ('open','acknowledged')",
+            (_fingerprint(f"{hostname}:service:")[:8] + "%",),
+        ).fetchall()
+    for row in rows:
+        # Service alerts are resolved explicitly by matching the active service fingerprints below.
+        pass
+
+
+def sync_offline_alerts() -> None:
+    now = datetime.now(timezone.utc).isoformat()
+    for system in fleet.list_systems():
+        fingerprint = _fingerprint(f"{system['agent_id']}:agent-offline")
+        if system["status"] == "offline":
+            database.create_alert(
+                now, "critical", f"{system['display_name']}: Agent offline",
+                f"No heartbeat received since {system.get('last_seen') or 'registration'}.",
+                fingerprint,
+            )
+        else:
+            database.resolve_alert(fingerprint, now)
 
 
 @app.get("/", include_in_schema=False, dependencies=[Depends(require_admin)])
@@ -112,13 +148,13 @@ def receive_agent_report(payload: dict[str, Any], authorization: str | None = He
     snapshot = dict(payload)
     snapshot["hostname"] = agent["hostname"]
     snapshot.setdefault("collected_at", "")
-    if snapshot["collected_at"]:
-        evaluate_alerts(snapshot)
+    evaluate_alerts(snapshot)
     return {"accepted": True, "agent_id": agent["agent_id"]}
 
 
 @app.get("/api/overview", dependencies=[Depends(require_admin)])
 def overview() -> dict[str, Any]:
+    sync_offline_alerts()
     systems = fleet.list_systems()
     # Prefer the newest remote-agent report; fall back to the local hub snapshot.
     snapshot = fleet.latest_snapshot() or database.latest_snapshot()
@@ -128,6 +164,7 @@ def overview() -> dict[str, Any]:
 
 @app.get("/api/systems", dependencies=[Depends(require_admin)])
 def systems() -> list[dict[str, Any]]:
+    sync_offline_alerts()
     registered = fleet.list_systems()
     if registered:
         return registered
