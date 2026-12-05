@@ -79,19 +79,18 @@ def evaluate_alerts(snapshot: dict[str, Any]) -> None:
         name = str(service.get("name", "")).strip()
         if not name:
             continue
-        active_services.add(name)
+        fingerprint = f"service:{hostname}:{name}"
+        active_services.add(fingerprint)
         title = f"{hostname}: Stopped service: {service.get('display_name') or name}"
-        fingerprint = _fingerprint(f"{hostname}:service:{name}")
         database.create_alert(now, "warning", title, f"Windows service {name} is {service.get('status', 'stopped')}.", fingerprint)
-    # A fresh snapshot is authoritative for this host's service state.
     with database.session() as conn:
         rows = conn.execute(
             "SELECT fingerprint FROM alerts WHERE fingerprint LIKE ? AND status IN ('open','acknowledged')",
-            (_fingerprint(f"{hostname}:service:")[:8] + "%",),
+            (f"service:{hostname}:%",),
         ).fetchall()
     for row in rows:
-        # Service alerts are resolved explicitly by matching the active service fingerprints below.
-        pass
+        if row["fingerprint"] not in active_services:
+            database.resolve_alert(row["fingerprint"], now)
 
 
 def sync_offline_alerts() -> None:
