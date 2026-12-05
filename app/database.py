@@ -65,6 +65,7 @@ def initialize() -> None:
             conn.execute("ALTER TABLE alerts ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")
         if "resolved_at" not in columns:
             conn.execute("ALTER TABLE alerts ADD COLUMN resolved_at TEXT")
+        conn.execute("UPDATE alerts SET status='acknowledged' WHERE acknowledged=1 AND status='open'")
         conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status, id DESC)")
 
 
