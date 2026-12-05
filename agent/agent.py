@@ -91,6 +91,29 @@ def network_check() -> dict[str, Any]:
         return {"target": target, "reachable": False, "latency_ms": None, "packet_loss_percent": 100.0, "packets_sent": 3, "packets_received": 0}
 
 
+_last_network_io: tuple[float, int, int] | None = None
+
+
+def _network_io_rates() -> dict[str, Any]:
+    global _last_network_io
+    counters = psutil.net_io_counters()
+    now = time.monotonic()
+    sent, received = int(counters.bytes_sent), int(counters.bytes_recv)
+    upload = download = None
+    if _last_network_io:
+        previous_time, previous_sent, previous_received = _last_network_io
+        elapsed = max(0.001, now - previous_time)
+        upload = round(max(0, sent - previous_sent) / elapsed, 1)
+        download = round(max(0, received - previous_received) / elapsed, 1)
+    _last_network_io = (now, sent, received)
+    return {
+        "bytes_sent": sent,
+        "bytes_received": received,
+        "upload_bytes_per_sec": upload,
+        "download_bytes_per_sec": download,
+    }
+
+
 def collect_snapshot() -> dict[str, Any]:
     cpu = psutil.cpu_percent(interval=0.2)
     memory = psutil.virtual_memory()
@@ -130,7 +153,7 @@ def collect_snapshot() -> dict[str, Any]:
         "disk_total_gb": round(disk.total / (1024 ** 3), 2),
         "disk_used_gb": round(disk.used / (1024 ** 3), 2), "disk_percent": disk.percent,
         "uptime_seconds": max(0, int(time.time() - psutil.boot_time())), "boot_time": boot.isoformat(),
-        "network_interfaces": interfaces, "network_check": check, "default_gateway": gateway, "dns_check": dns, "stopped_services": services,
+        "network_interfaces": interfaces, "network_io": network_io, "network_check": check, "default_gateway": gateway, "dns_check": dns, "stopped_services": services,
     }
 
 
