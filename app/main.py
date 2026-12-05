@@ -260,8 +260,8 @@ def set_agent_thresholds(agent_id: str, payload: dict[str, Any]) -> dict[str, An
 
 
 @app.get("/api/export/snapshots.csv", dependencies=[Depends(require_admin)])
-def export_snapshots_csv() -> Response:
-    rows = database.export_snapshots()
+def export_snapshots_csv(limit: int = 500000) -> Response:
+    rows = database.export_snapshots(limit)
     output = io.StringIO()
     fields = ["id", "collected_at", "hostname", "cpu_percent", "memory_percent", "disk_percent", "agent_id"]
     writer = csv.DictWriter(output, fieldnames=fields, extrasaction="ignore")
