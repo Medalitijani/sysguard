@@ -127,3 +127,12 @@ def acknowledge_alert(alert_id: int) -> bool:
     with session() as conn:
         cur = conn.execute("UPDATE alerts SET acknowledged=1,status='acknowledged' WHERE id=? AND status='open'", (alert_id,))
         return cur.rowcount > 0
+
+
+def export_snapshots(limit: int = 10000) -> list[dict[str, Any]]:
+    with session() as conn:
+        rows = conn.execute(
+            "SELECT id,collected_at,hostname,cpu_percent,memory_percent,disk_percent,agent_id FROM snapshots ORDER BY id ASC LIMIT ?",
+            (max(1, min(limit, 50000)),),
+        ).fetchall()
+    return [dict(row) for row in rows]
