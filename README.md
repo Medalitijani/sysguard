@@ -1,133 +1,129 @@
-# SysGuard
+# SysGuard 2.0
 
-**Centralised Windows infrastructure monitoring for multiple computers**
+**Lightweight Windows infrastructure monitoring for workstations and small office fleets.**
 
-SysGuard is a lightweight, self-hosted monitoring hub for Windows workstations and servers. A central FastAPI application receives periodic reports from small outbound-only Windows agents, stores metrics in SQLite and presents fleet health, resource usage and alerts in one dashboard.
+SysGuard collects host health and network diagnostics from Windows computers, stores the results in SQLite, tracks alert lifecycles and presents the fleet in a browser dashboard. It is designed for small labs and offices, with a deliberately modest resource footprint.
 
-## Architecture
+## What is included
 
-- **Central hub:** FastAPI API, SQLite history, alert engine and web dashboard.
-- **Windows agent:** lightweight Python collector installed on each monitored computer.
-- **Communication:** agents initiate outbound HTTP POST requests to the hub; no inbound port is opened on monitored computers.
-- **Identity:** each agent receives its own random bearer token during enrollment. Tokens are stored as SHA-256 hashes on the hub.
-- **Administration:** the web dashboard and management API use HTTP Basic authentication when an administrator password is configured.
-
-## Features
-
-- Multi-host inventory with online/offline status and last-seen timestamps
-- CPU, memory, disk capacity, uptime and hardware/OS information
-- Network interface inventory and ICMP reachability checks
+- Windows desktop hub with a local web dashboard
+- Optional central hub mode for a trusted private LAN
+- Separate lightweight Windows agent for monitored computers
+- CPU, memory, disk, uptime, OS and hardware inventory
+- Network interface inventory and external ICMP reachability checks
 - Windows stopped-service inspection
-- Centralised SQLite metric history
-- Threshold alerts for high CPU, memory, disk usage and connectivity failures
-- Per-agent credentials and authenticated report ingestion
-- Lightweight agents using Python, psutil and the standard library
+- Multi-host registration with unique per-agent bearer tokens
+- Online/offline status based on agent heartbeats
+- Alert acknowledgement, recovery and offline alert lifecycle
+- SQLite history and dashboard refresh
 - API documentation at `/docs`
 
-## Requirements
+## Download the Windows application
 
-**Hub:** Python 3.10+ on a Windows or Linux machine that remains available on the network.
+The Windows build workflow creates three x64 files:
 
-**Agents:** Windows 10/11 or Windows Server, Python 3.10+, and network access to the hub.
+| File | Purpose |
+| --- | --- |
+| `SysGuard-Setup.exe` | Per-user Windows installer for the desktop hub |
+| `SysGuard.exe` | Portable desktop hub executable |
+| `SysGuardAgent.exe` | Command-line monitoring agent |
 
-The hub can run on a modest PC. Agents report every 60 seconds by default and do not run a permanent web server.
+To download the latest build from this development branch:
 
-## Run locally (single-computer mode)
+1. Open [SysGuard Windows build workflow](https://github.com/Medalitijani/sysguard/actions/workflows/windows-build.yml).
+2. Open the latest successful run on `feature/sysguard-2.0`.
+3. Download the `SysGuard-Windows-x64` artifact.
+4. Extract the artifact ZIP and run `SysGuard-Setup.exe`.
 
-For a local-only dashboard on the hub computer:
+GitHub may require you to sign in to download workflow artifacts. The installer is currently a CI build artifact; a signed public release will be published after the release candidate has passed Windows testing.
 
-1. Install Python 3.10 or newer.
-2. Clone or download this repository.
-3. Double-click `run_sysguard.bat`.
-4. Open **http://127.0.0.1:8765**.
+## Start the desktop hub
 
-The launcher creates a virtual environment, installs dependencies and starts the local server. This mode binds to loopback and is not reachable by other computers.
+1. Install SysGuard using `SysGuard-Setup.exe`.
+2. Launch **SysGuard** from the Start menu or desktop.
+3. Keep the console window open while using the application.
+4. The dashboard opens at [http://127.0.0.1:8765](http://127.0.0.1:8765).
+5. Close the console window or press Ctrl+C to stop the hub.
 
-## Run the central hub on a private LAN
+The desktop build binds to loopback by default. Its database is stored under:
 
-1. Install the project dependencies:
-
-```powershell
-py -3 -m venv .venv
-.venv\Scripts\Activate.ps1
-python -m pip install -r requirements.txt
+```text
+%LOCALAPPDATA%\SysGuard\data\sysguard.db
 ```
 
-2. In the same PowerShell window, configure strong secrets:
+The application does not require a Python installation on the target PC.
+
+## Monitor additional Windows computers
+
+For multi-computer monitoring, run the hub on a trusted machine that remains available on the private LAN. Configure administrator and enrollment secrets before binding it to the LAN.
+
+In PowerShell on the hub computer:
 
 ```powershell
 $env:SYSGUARD_ADMIN_USER = "admin"
-$env:SYSGUARD_ADMIN_PASSWORD = "REPLACE-WITH-A-LONG-UNIQUE-PASSWORD"
-$env:SYSGUARD_ENROLLMENT_TOKEN = "REPLACE-WITH-A-LONG-RANDOM-ENROLLMENT-SECRET"
+$env:SYSGUARD_ADMIN_PASSWORD = "replace-with-a-long-unique-password"
+$env:SYSGUARD_ENROLLMENT_TOKEN = "replace-with-a-long-random-secret"
 $env:SYSGUARD_BIND_HOST = "0.0.0.0"
 ```
 
-Generate random values rather than using the example strings. For example:
+Then launch SysGuard from that same PowerShell session. Allow inbound TCP 8765 only from the trusted LAN. Do not expose the hub directly to the public internet; use HTTPS or a private VPN when traffic crosses an untrusted network.
+
+On each monitored Windows PC, run the agent from PowerShell. If you installed the application, the executable is in the SysGuard installation folder:
 
 ```powershell
-[Convert]::ToBase64String([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
+.\SysGuardAgent.exe --server http://HUB-IP:8765 --enrollment-token YOUR-ENROLLMENT-SECRET --name "Office-PC-01"
 ```
 
-3. Start the hub:
+After enrollment, the agent saves its unique token in `%LOCALAPPDATA%\SysGuard\agent.json`. Start it on subsequent runs with:
 
 ```powershell
-python -m uvicorn app.main:app --host 0.0.0.0 --port 8765
+.\SysGuardAgent.exe
 ```
 
-4. Open `http://HUB-IP:8765` from an administrator computer and sign in with the configured username and password.
+The agent reports every 60 seconds by default. Use `--once` to send one report and exit. Configure Windows Task Scheduler if continuous monitoring across user logoffs is required. Protect the agent configuration file because it contains its individual credential.
 
-5. Allow inbound TCP port 8765 only from the trusted private LAN subnet in Windows Firewall. Do not create a public internet port-forward.
+## Run from source
 
-**Transport security:** use HTTPS (for example, through a properly configured reverse proxy or private VPN) when reports cross an untrusted network. Plain HTTP is suitable only for a controlled, isolated LAN test because credentials and monitoring reports are not encrypted in transit.
+Requirements: Python 3.10+.
 
-## Install an agent on each Windows computer
+For local single-computer mode, extract or clone the repository and double-click:
 
-On each monitored computer, copy the `agent` folder and run these commands in PowerShell:
+```text
+run_sysguard.bat
+```
+
+Then open [http://127.0.0.1:8765](http://127.0.0.1:8765).
+
+For manual setup:
 
 ```powershell
-cd agent
 py -3 -m venv .venv
 .venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
-python agent.py --server http://HUB-IP:8765 --enrollment-token YOUR-ENROLLMENT-SECRET --name "Office-PC-01"
+python -m uvicorn app.main:app --host 127.0.0.1 --port 8765
 ```
 
-Use the hub's HTTPS URL instead of HTTP when TLS is configured. Enrollment exchanges the shared enrollment secret for a unique agent token. The agent stores its configuration under `%LOCALAPPDATA%\SysGuard\agent.json`.
+## Build Windows executables locally
 
-Then start the agent:
+On Windows with Python 3.10+ and Inno Setup installed:
 
 ```powershell
-python agent.py
+python -m pip install -r requirements-build.txt
+pyinstaller --noconfirm --clean --onefile --name SysGuard --add-data "static;static" --collect-all uvicorn --collect-all fastapi sysguard_launcher.py
+pyinstaller --noconfirm --clean --onefile --name SysGuardAgent agent_launcher.py
+iscc packaging/sysguard.iss
 ```
 
-It sends a report every 60 seconds. To send one report and exit, use `python agent.py --once`. The agent can be configured to run at user logon or through Windows Task Scheduler for continuous monitoring.
+The installer and executables are written to `dist\`.
 
-## API
+## Security and operating boundaries
 
-| Method | Endpoint | Purpose |
-| --- | --- | --- |
-| GET | `/api/health` | Hub health and version |
-| POST | `/api/agents/enroll` | Exchange enrollment secret for an agent token |
-| POST | `/api/agents/report` | Receive an authenticated agent snapshot |
-| GET | `/api/overview` | Latest snapshot, history, alerts and fleet |
-| GET | `/api/systems` | Registered systems and their latest health |
-| POST | `/api/collect` | Collect metrics from the hub computer |
-| GET | `/api/history?limit=30` | Retrieve historical samples |
-| GET | `/api/alerts` | Retrieve recent alerts |
-| POST | `/api/alerts/{alert_id}/acknowledge` | Acknowledge an alert |
-
-Interactive API documentation is available at **/docs**.
-
-## Security model and limitations
-
-- Agents make outbound connections only; the hub does not remotely execute commands on endpoints.
-- Each agent has a separate random bearer token. The hub stores only its SHA-256 hash.
-- The enrollment secret is shared by new agents; rotate it after enrolling the intended devices.
-- Agent credentials are stored in the local user's SysGuard configuration file. Protect the Windows account and its files.
-- Configure an administrator password before binding the hub to a network interface. The application refuses network binding without it.
-- Use HTTPS or a private VPN outside a trusted isolated LAN. Do not expose the hub directly to the public internet.
-- SQLite is intended for a small lab or office fleet, not a large enterprise deployment.
-- SysGuard is monitoring and diagnostics software, not an RMM tool: it does not provide remote shell, remote desktop, patch deployment or arbitrary remote actions.
+- Agents initiate outbound report connections only; the hub does not expose a remote shell.
+- Each agent receives a unique random bearer token. The hub stores its SHA-256 hash.
+- Configure a strong administrator password and enrollment secret before enabling LAN binding.
+- Use HTTPS or a private VPN outside a trusted isolated LAN.
+- No arbitrary remote command execution, remote desktop, patch deployment or unattended repair actions are provided.
+- SQLite is appropriate for a small lab or office fleet, not a large enterprise deployment.
 
 ## Tests
 
@@ -135,9 +131,11 @@ Interactive API documentation is available at **/docs**.
 python -m pytest -q
 ```
 
+GitHub Actions runs the test suite and builds Windows x64 binaries on pushes to the SysGuard 2.0 development branch.
+
 ## Project status
 
-Portfolio project — multi-host foundation **version 0.2.0**.
+SysGuard 2.0 development branch. Validate the Windows installer and agent on a real Windows 10/11 machine before treating the build as a production release.
 
 ## License
 
