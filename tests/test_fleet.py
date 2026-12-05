@@ -54,3 +54,94 @@ def test_agent_enrollment_and_report(tmp_path, monkeypatch):
         assert systems.json()[0]["display_name"] == "Office PC 01"
         assert systems.json()[0]["status"] == "online"
         assert systems.json()[0]["cpu_percent"] == 23.0
+
+
+def test_overview_prefers_latest_agent_snapshot(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "overview.db")
+    monkeypatch.setenv("SYSGUARD_ENROLLMENT_TOKEN", "test-enrollment-secret")
+    with TestClient(app) as client:
+        enrolled = client.post(
+            "/api/agents/enroll",
+            headers={"X-Enrollment-Token": "test-enrollment-secret"},
+            json={"hostname": "REMOTE-PC", "display_name": "Remote workstation", "agent_version": "1.0.0"},
+        )
+        token = enrolled.json()["agent_token"]
+        snapshot = {
+            "collected_at": datetime.now(timezone.utc).isoformat(),
+            "hostname": "REMOTE-PC",
+            "cpu_percent": 31.0,
+            "memory_percent": 52.0,
+            "disk_percent": 44.0,
+            "os": "Windows",
+            "os_release": "11",
+        }
+        report = client.post(
+            "/api/agents/report",
+            headers={"Authorization": "Bearer " + token},
+            json=snapshot,
+        )
+        assert report.status_code == 200
+
+        overview = client.get("/api/overview")
+        assert overview.status_code == 200
+        assert overview.json()["snapshot"]["hostname"] == "REMOTE-PC"
+        assert overview.json()["snapshot"]["cpu_percent"] == 31.0
+        assert overview.json()["history"][-1]["cpu_percent"] == 31.0
+
+
+def test_agent_report_rejects_out_of_range_metrics(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "validation.db")
+    monkeypatch.setenv("SYSGUARD_ENROLLMENT_TOKEN", "test-enrollment-secret")
+    with TestClient(app) as client:
+        enrolled = client.post(
+            "/api/agents/enroll",
+            headers={"X-Enrollment-Token": "test-enrollment-secret"},
+            json={"hostname": "PC-VALIDATION"},
+        )
+        token = enrolled.json()["agent_token"]
+        invalid_snapshot = {
+            "hostname": "PC-VALIDATION",
+            "cpu_percent": 140,
+            "memory_percent": 40,
+            "disk_percent": 50,
+        }
+        response = client.post(
+            "/api/agents/report",
+            headers={"Authorization": "Bearer " + token},
+            json=invalid_snapshot,
+        )
+        assert response.status_code == 422
+
+
+def test_agent_becomes_offline_after_heartbeat_timeout(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "offline.db")
+    monkeypatch.setenv("SYSGUARD_ENROLLMENT_TOKEN", "test-enrollment-secret")
+    with TestClient(app) as client:
+        enrolled = client.post(
+            "/api/agents/enroll",
+            headers={"X-Enrollment-Token": "test-enrollment-secret"},
+            json={"hostname": "PC-OFFLINE"},
+        )
+        token = enrolled.json()["agent_token"]
+        snapshot = {
+            "collected_at": datetime.now(timezone.utc).isoformat(),
+            "hostname": "PC-OFFLINE",
+            "cpu_percent": 10,
+            "memory_percent": 20,
+            "disk_percent": 30,
+        }
+        accepted = client.post(
+            "/api/agents/report",
+            headers={"Authorization": "Bearer " + token},
+            json=snapshot,
+        )
+        assert accepted.status_code == 200
+        with database.session() as conn:
+            old_seen = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+            conn.execute("UPDATE agents SET last_seen=? WHERE hostname=?", (old_seen, "PC-OFFLINE"))
+
+        systems = client.get("/api/systems")
+        assert systems.status_code == 200
+        assert systems.json()[0]["status"] == "offline"
