@@ -136,7 +136,7 @@ def list_systems(online_seconds: int = 180) -> list[dict[str, Any]]:
             "cpu_percent": snapshot.get("cpu_percent") if snapshot else None,
             "memory_percent": snapshot.get("memory_percent") if snapshot else None,
             "disk_percent": snapshot.get("disk_percent") if snapshot else None,
-            "platform": (snapshot.get("os", "Unknown") + " " + snapshot.get("os_release", "")) if snapshot else "Waiting for first report",
+            "platform": (str(snapshot.get("os") or "Unknown") + " " + str(snapshot.get("os_release") or "")) if snapshot else "Waiting for first report",
             "snapshot": snapshot,
         })
     return systems
