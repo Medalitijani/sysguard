@@ -49,6 +49,7 @@ async def lifespan(_: FastAPI):
         raise RuntimeError("Set SYSGUARD_ADMIN_PASSWORD before exposing the SysGuard hub to the network.")
     database.initialize()
     fleet.initialize()
+    database.prune_history(int(os.getenv('SYSGUARD_RETENTION_DAYS', '180')))
     if database.latest_snapshot() is None:
         snapshot = collect_snapshot()
         database.save_snapshot(snapshot)
