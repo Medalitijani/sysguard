@@ -1,6 +1,6 @@
 # SysGuard Windows Agent
 
-The agent runs on each Windows computer you want to monitor. It collects lightweight host metrics and sends outbound reports to the central SysGuard hub. It does not accept inbound connections and does not execute remote commands.
+The SysGuard 2.0 agent runs on each Windows computer you want to monitor. It reports CPU, memory, disk, uptime, network interfaces, default gateway, DNS resolution, packet loss and stopped automatic Windows services. It collects lightweight host metrics and sends outbound reports to the central SysGuard hub. It does not accept inbound connections and does not execute remote commands.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ Enrollment exchanges the one-time enrollment token for a unique agent token. The
 python agent.py
 ```
 
-The agent reports every 60 seconds by default. To send one report only:
+The agent reports every 60 seconds by default. Logs are written to `%LOCALAPPDATA%\\SysGuard\\logs\\agent.log` with rotation. To send one report only:
 
 ```powershell
 python agent.py --once
