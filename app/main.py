@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 import hashlib
+import logging
 import os
 import secrets
 import sys
@@ -18,8 +20,24 @@ from . import database, fleet
 from .collector import collect_snapshot
 
 STATIC_DIR = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent.parent)) / "static"
-APP_VERSION = "0.2.1"
+APP_VERSION = "2.0.0"
+logger = logging.getLogger("sysguard")
 security = HTTPBasic(auto_error=False)
+
+
+async def _periodic_local_collection(stop_event: asyncio.Event) -> None:
+    while not stop_event.is_set():
+        try:
+            await asyncio.wait_for(stop_event.wait(), timeout=60)
+            break
+        except asyncio.TimeoutError:
+            pass
+        try:
+            snapshot = await asyncio.to_thread(collect_snapshot)
+            await asyncio.to_thread(database.save_snapshot, snapshot)
+            await asyncio.to_thread(evaluate_alerts, snapshot)
+        except Exception:
+            logger.exception("Scheduled local monitoring collection failed")
 
 
 @asynccontextmanager
@@ -33,7 +51,13 @@ async def lifespan(_: FastAPI):
         snapshot = collect_snapshot()
         database.save_snapshot(snapshot)
         evaluate_alerts(snapshot)
-    yield
+    stop_event = asyncio.Event()
+    collector_task = asyncio.create_task(_periodic_local_collection(stop_event))
+    try:
+        yield
+    finally:
+        stop_event.set()
+        await collector_task
 
 
 app = FastAPI(
