@@ -57,3 +57,35 @@ def test_alert_migration_preserves_acknowledged_state(tmp_path, monkeypatch):
     database.initialize()
     alerts = database.list_alerts()
     assert alerts[0]["status"] == "acknowledged"
+
+
+def test_history_retention_prunes_old_snapshots_and_resolved_alerts(tmp_path, monkeypatch):
+    from datetime import datetime, timedelta, timezone
+
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "retention.db")
+    database.initialize()
+    old = (datetime.now(timezone.utc) - timedelta(days=200)).isoformat()
+    recent = datetime.now(timezone.utc).isoformat()
+    with database.session() as conn:
+        conn.execute(
+            "INSERT INTO snapshots(collected_at,hostname,cpu_percent,memory_percent,disk_percent,payload) VALUES(?,?,?,?,?,?)",
+            (old, "OLD-PC", 10, 20, 30, "{}"),
+        )
+        conn.execute(
+            "INSERT INTO snapshots(collected_at,hostname,cpu_percent,memory_percent,disk_percent,payload) VALUES(?,?,?,?,?,?)",
+            (recent, "NEW-PC", 10, 20, 30, "{}"),
+        )
+        conn.execute(
+            "INSERT INTO alerts(created_at,severity,title,details,fingerprint,status,resolved_at) VALUES(?,?,?,?,?,?,?)",
+            (old, "warning", "Old resolved", "Old", "old-resolved", "resolved", old),
+        )
+        conn.execute(
+            "INSERT INTO alerts(created_at,severity,title,details,fingerprint,status) VALUES(?,?,?,?,?,'open')",
+            (old, "critical", "Old active", "Keep active", "old-active"),
+        )
+    result = database.prune_history(180)
+    assert result["snapshots_deleted"] == 1
+    assert result["alerts_deleted"] == 1
+    with database.session() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM snapshots").fetchone()[0] == 1
+        assert conn.execute("SELECT COUNT(*) FROM alerts WHERE status='open'").fetchone()[0] == 1
