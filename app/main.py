@@ -228,3 +228,10 @@ def acknowledge(alert_id: int) -> dict[str, bool]:
     if not database.acknowledge_alert(alert_id):
         raise HTTPException(status_code=404, detail="Alert not found")
     return {"success": True}
+
+
+@app.post("/api/agents/{agent_id}/disable", dependencies=[Depends(require_admin)])
+def disable_agent(agent_id: str) -> dict[str, bool]:
+    if not fleet.disable_agent(agent_id):
+        raise HTTPException(status_code=404, detail="Agent not found or already disabled")
+    return {"success": True}
