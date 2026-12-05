@@ -140,6 +140,7 @@ def collect_snapshot() -> dict[str, Any]:
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
     frequency = psutil.cpu_freq()
+    network_io = _network_io_rates()
     return {
         "collected_at": datetime.now(timezone.utc).isoformat(),
         "hostname": socket.gethostname(), "platform": platform.platform(),
