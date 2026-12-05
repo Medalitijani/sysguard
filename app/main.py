@@ -87,10 +87,11 @@ def _fingerprint(value: str) -> str:
 def evaluate_alerts(snapshot: dict[str, Any]) -> None:
     now = snapshot.get("collected_at") or datetime.now(timezone.utc).isoformat()
     hostname = str(snapshot.get("hostname", "Unknown host"))
+    thresholds = fleet.thresholds_for_agent(snapshot.get("agent_id"))
     rules = [
-        (snapshot.get("cpu_percent", 0) >= 90, "warning", "High CPU usage", f"CPU utilization is {snapshot.get('cpu_percent', 0)}%.", "cpu-high"),
-        (snapshot.get("memory_percent", 0) >= 90, "warning", "High memory usage", f"Memory utilization is {snapshot.get('memory_percent', 0)}%.", "memory-high"),
-        (snapshot.get("disk_percent", 0) >= 90, "critical", "Low disk capacity", f"System disk utilization is {snapshot.get('disk_percent', 0)}%.", "disk-critical"),
+        (snapshot.get("cpu_percent", 0) >= thresholds["cpu"], "warning", "High CPU usage", f"CPU utilization is {snapshot.get('cpu_percent', 0)}% (threshold {thresholds['cpu']}%).", "cpu-high"),
+        (snapshot.get("memory_percent", 0) >= thresholds["memory"], "warning", "High memory usage", f"Memory utilization is {snapshot.get('memory_percent', 0)}% (threshold {thresholds['memory']}%).", "memory-high"),
+        (snapshot.get("disk_percent", 0) >= thresholds["disk"], "critical", "Low disk capacity", f"System disk utilization is {snapshot.get('disk_percent', 0)}% (threshold {thresholds['disk']}%).", "disk-critical"),
         (not snapshot.get("network_check", {}).get("reachable", True), "warning", "Connectivity check failed", f"No response received from {snapshot.get('network_check', {}).get('target', 'network target')}.", "network-check-failed"),
     ]
     for condition, severity, title, details, key in rules:
@@ -172,6 +173,7 @@ def receive_agent_report(payload: dict[str, Any], authorization: str | None = He
         raise HTTPException(status_code=422, detail="Invalid monitoring snapshot") from exc
     snapshot = dict(payload)
     snapshot["hostname"] = agent["hostname"]
+    snapshot["agent_id"] = agent["agent_id"]
     snapshot.setdefault("collected_at", "")
     for key in ("cpu_percent", "memory_percent", "disk_percent"):
         snapshot[key] = float(snapshot[key])
@@ -235,3 +237,14 @@ def disable_agent(agent_id: str) -> dict[str, bool]:
     if not fleet.disable_agent(agent_id):
         raise HTTPException(status_code=404, detail="Agent not found or already disabled")
     return {"success": True}
+
+
+@app.patch("/api/agents/{agent_id}/thresholds", dependencies=[Depends(require_admin)])
+def set_agent_thresholds(agent_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    try:
+        thresholds = fleet.update_thresholds(agent_id, payload)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+    if thresholds is None:
+        raise HTTPException(status_code=404, detail="Agent not found")
+    return {"agent_id": agent_id, "thresholds": thresholds}
