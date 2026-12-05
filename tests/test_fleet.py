@@ -145,3 +145,49 @@ def test_agent_becomes_offline_after_heartbeat_timeout(tmp_path, monkeypatch):
         systems = client.get("/api/systems")
         assert systems.status_code == 200
         assert systems.json()[0]["status"] == "offline"
+
+
+def test_offline_alert_opens_and_resolves_after_heartbeat_returns(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "offline-alert.db")
+    monkeypatch.setenv("SYSGUARD_ENROLLMENT_TOKEN", "test-enrollment-secret")
+    with TestClient(app) as client:
+        enrolled = client.post(
+            "/api/agents/enroll",
+            headers={"X-Enrollment-Token": "test-enrollment-secret"},
+            json={"hostname": "PC-RECOVERY", "display_name": "Recovery PC"},
+        )
+        token = enrolled.json()["agent_token"]
+        snapshot = {
+            "collected_at": datetime.now(timezone.utc).isoformat(),
+            "cpu_percent": 15,
+            "memory_percent": 25,
+            "disk_percent": 35,
+            "network_check": {"reachable": True, "target": "1.1.1.1"},
+            "stopped_services": [],
+        }
+        assert client.post(
+            "/api/agents/report",
+            headers={"Authorization": "Bearer " + token},
+            json=snapshot,
+        ).status_code == 200
+
+        with database.session() as conn:
+            old_seen = (datetime.now(timezone.utc) - timedelta(minutes=10)).isoformat()
+            conn.execute("UPDATE agents SET last_seen=? WHERE hostname=?", (old_seen, "PC-RECOVERY"))
+
+        alerts = client.get("/api/alerts").json()
+        offline = next(a for a in alerts if "Agent offline" in a["title"])
+        assert offline["status"] == "open"
+
+        assert client.post(
+            "/api/agents/report",
+            headers={"Authorization": "Bearer " + token},
+            json=snapshot,
+        ).status_code == 200
+        client.get("/api/systems")
+        alerts = client.get("/api/alerts").json()
+        recovered = next(a for a in alerts if a["id"] == offline["id"])
+        assert recovered["status"] == "resolved"
+        assert recovered["resolved_at"]
