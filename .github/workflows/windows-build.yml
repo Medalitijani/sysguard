@@ -29,6 +29,8 @@ jobs:
           pip install -r requirements-build.txt
       - name: Run test suite on Windows
         run: python -m pytest -q
+      - name: Validate dashboard JavaScript
+        run: node --check static/app.js
       - name: Build SysGuard desktop application
         run: pyinstaller --noconfirm --clean --onefile --name SysGuard --add-data "static;static" --collect-all uvicorn --collect-all fastapi sysguard_launcher.py
       - name: Build SysGuard agent
