@@ -4,6 +4,7 @@ import json
 import os
 import sqlite3
 import sys
+from datetime import datetime, timedelta, timezone
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -136,3 +137,16 @@ def export_snapshots(limit: int = 10000) -> list[dict[str, Any]]:
             (max(1, min(limit, 50000)),),
         ).fetchall()
     return [dict(row) for row in rows]
+
+
+def prune_history(retention_days: int = 180) -> dict[str, int]:
+    """Apply bounded retention while keeping active alerts and recent history."""
+    days = max(30, min(int(retention_days), 3650))
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=days)).isoformat()
+    with session() as conn:
+        snapshots = conn.execute("DELETE FROM snapshots WHERE collected_at < ?", (cutoff,))
+        alerts = conn.execute(
+            "DELETE FROM alerts WHERE status='resolved' AND resolved_at IS NOT NULL AND resolved_at < ?",
+            (cutoff,),
+        )
+        return {"snapshots_deleted": snapshots.rowcount, "alerts_deleted": alerts.rowcount}
