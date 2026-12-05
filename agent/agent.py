@@ -99,7 +99,7 @@ def collect_snapshot() -> dict[str, Any]:
     services = []
     if platform.system() == "Windows":
         command = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                   "Get-CimInstance Win32_Service | Where-Object {$_.StartMode -eq 'Auto' -and $_.State -ne 'Running'} | Select-Object -First 8 Name,DisplayName,State | ConvertTo-Json -Compress"]
+                   "Get-CimInstance Win32_Service | Where-Object {$_.StartMode -eq 'Auto' -and $_.State -ne 'Running'} | Select-Object Name,DisplayName,State | ConvertTo-Json -Compress"]
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
             if result.returncode == 0 and result.stdout.strip():
