@@ -7,3 +7,6 @@ data/
 reports/
 .env
 .DS_Store
+build/
+dist/
+*.spec
