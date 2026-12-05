@@ -76,7 +76,7 @@ def network_check() -> dict[str, Any]:
         loss = round((3 - min(3, received)) / 3 * 100, 1)
         reachable = received > 0
         elapsed = round((time.perf_counter() - started) * 1000 / max(1, received), 1) if reachable else None
-        average = re.search(r"Average\\s*=\\s*([\\d.]+)\\s*ms", output, re.IGNORECASE) if windows else re.search(r"=\\s*[\\d.]+/([\\d.]+)/", output)
+        average = re.search(r"Average\s*=\s*([\d.]+)\s*ms", output, re.IGNORECASE) if windows else re.search(r"=\s*[\d.]+/([\d.]+)/", output)
         latency = float(average.group(1)) if average else elapsed
         return {"target": target, "reachable": reachable, "latency_ms": latency, "packet_loss_percent": loss, "packets_sent": 3, "packets_received": received}
     except (OSError, subprocess.SubprocessError):
