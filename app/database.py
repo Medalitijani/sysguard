@@ -3,11 +3,17 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
+import sys
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 
-DB_PATH = Path(os.getenv("SYSGUARD_DB", "data/sysguard.db"))
+if os.getenv("SYSGUARD_DB"):
+    DB_PATH = Path(os.environ["SYSGUARD_DB"])
+elif getattr(sys, "frozen", False):
+    DB_PATH = Path(os.getenv("LOCALAPPDATA", str(Path.home()))) / "SysGuard" / "data" / "sysguard.db"
+else:
+    DB_PATH = Path("data/sysguard.db")
 
 
 def connect() -> sqlite3.Connection:
