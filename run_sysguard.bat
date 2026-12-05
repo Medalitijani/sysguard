@@ -8,6 +8,11 @@ if errorlevel 1 (
   echo During setup, enable the Python launcher option.
   goto :error
 )
+py -3 -c "import sys; raise SystemExit(0 if sys.version_info >= (3, 10) else 1)"
+if errorlevel 1 (
+  echo [ERROR] Python 3.10 or newer is required.
+  goto :error
+)
 if not exist .venv\Scripts\python.exe (
   echo [1/3] Creating the SysGuard Python environment...
   py -3 -m venv .venv
