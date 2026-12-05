@@ -116,6 +116,17 @@ iscc packaging/sysguard.iss
 
 The installer and executables are written to `dist\`.
 
+## Configure alert thresholds
+
+Each enrolled endpoint has independent CPU, memory and disk warning thresholds. The default for each metric is 90%. Configure one or more thresholds through the protected API:
+
+```powershell
+$body = @{ cpu = 85; memory = 88; disk = 92 } | ConvertTo-Json
+Invoke-RestMethod -Method Patch -Uri "http://HUB-IP:8765/api/agents/AGENT-ID/thresholds" -Credential (Get-Credential) -ContentType "application/json" -Body $body
+```
+
+Values must be between 1 and 100. The dashboard evaluates the latest reporting host against its configured thresholds.
+
 ## Security and operating boundaries
 
 - Agents initiate outbound report connections only; the hub does not expose a remote shell.
