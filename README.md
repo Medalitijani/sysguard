@@ -80,7 +80,7 @@ After enrollment, the agent saves its unique token in `%LOCALAPPDATA%\SysGuard\a
 .\SysGuardAgent.exe
 ```
 
-The agent reports every 60 seconds by default. Use `--once` to send one report and exit. Configure Windows Task Scheduler if continuous monitoring across user logoffs is required. Protect the agent configuration file because it contains its individual credential.
+The agent reports every 60 seconds by default. Use `--once` to send one report and exit. Agent logs are written to `%LOCALAPPDATA%\\SysGuard\\logs\\agent.log`.\n\nTo start the agent automatically at user logon, run the included script from PowerShell:\n\n```powershell\npowershell -ExecutionPolicy Bypass -File .\\scripts\\install_agent_task.ps1\n```\n\nRemove the scheduled task with `uninstall_agent_task.ps1`. The task runs under the current user and does not install a Windows service. Protect the agent configuration file because it contains its individual credential.
 
 ## Run from source
 
@@ -119,7 +119,7 @@ The installer and executables are written to `dist\`.
 ## Security and operating boundaries
 
 - Agents initiate outbound report connections only; the hub does not expose a remote shell.
-- Each agent receives a unique random bearer token. The hub stores its SHA-256 hash.
+- Each agent receives a unique random bearer token. The hub stores its SHA-256 hash. Administrators can disable an agent to revoke its token without deleting its history.
 - Configure a strong administrator password and enrollment secret before enabling LAN binding.
 - Use HTTPS or a private VPN outside a trusted isolated LAN.
 - No arbitrary remote command execution, remote desktop, patch deployment or unattended repair actions are provided.
