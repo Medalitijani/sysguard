@@ -15,5 +15,6 @@ $principal = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interac
 $settings = New-ScheduledTaskSettingsSet -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew
 
 Register-ScheduledTask -TaskName $taskName -Action $action -Trigger $trigger -Principal $principal -Settings $settings -Description "Runs the SysGuard outbound-only monitoring agent at user logon." -Force | Out-Null
+Start-ScheduledTask -TaskName $taskName
 Write-Host "SysGuard agent scheduled to start at logon for $env:USERNAME."
 Write-Host "Agent logs: $env:LOCALAPPDATA\SysGuard\logs\agent.log"
