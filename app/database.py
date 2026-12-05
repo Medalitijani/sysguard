@@ -130,11 +130,11 @@ def acknowledge_alert(alert_id: int) -> bool:
         return cur.rowcount > 0
 
 
-def export_snapshots(limit: int = 10000) -> list[dict[str, Any]]:
+def export_snapshots(limit: int = 500000) -> list[dict[str, Any]]:
     with session() as conn:
         rows = conn.execute(
             "SELECT id,collected_at,hostname,cpu_percent,memory_percent,disk_percent,agent_id FROM snapshots ORDER BY id ASC LIMIT ?",
-            (max(1, min(limit, 50000)),),
+            (max(1, min(limit, 500000)),),
         ).fetchall()
     return [dict(row) for row in rows]
 
