@@ -13,13 +13,14 @@ def _open_dashboard() -> None:
 
 
 def main() -> None:
-    host = "127.0.0.1"
+    host = os.getenv("SYSGUARD_BIND_HOST", "127.0.0.1")
     port = int(os.getenv("SYSGUARD_PORT", "8765"))
-    url = f"http://{host}:{port}"
+    url = f"http://127.0.0.1:{port}"
     print("=" * 58)
     print(" SysGuard — Windows Infrastructure Monitor")
     print("=" * 58)
     print(f" Dashboard: {url}")
+    print(f" Bind host: {host}")
     print(" Data:      %LOCALAPPDATA%\\SysGuard\\data")
     print(" Keep this window open while using SysGuard.")
     print(" Press Ctrl+C to stop the local monitoring hub.")
