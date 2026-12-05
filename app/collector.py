@@ -18,7 +18,7 @@ def _windows_services() -> list[dict[str, str]]:
         return []
     command = [
         "powershell", "-NoProfile", "-NonInteractive", "-Command",
-        "Get-Service | Where-Object {$_.Status -ne 'Running'} | Select-Object -First 12 Name,DisplayName,Status | ConvertTo-Json -Compress",
+        "Get-CimInstance Win32_Service | Where-Object {$_.StartMode -eq 'Auto' -and $_.State -ne 'Running'} | Select-Object -First 12 Name,DisplayName,State | ConvertTo-Json -Compress",
     ]
     try:
         completed = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
@@ -27,7 +27,7 @@ def _windows_services() -> list[dict[str, str]]:
         payload = json.loads(completed.stdout)
         if isinstance(payload, dict):
             payload = [payload]
-        return [{"name": str(x.get("Name", "")), "display_name": str(x.get("DisplayName", "")), "status": str(x.get("Status", "Unknown"))} for x in payload]
+        return [{"name": str(x.get("Name", "")), "display_name": str(x.get("DisplayName", "")), "status": str(x.get("State", x.get("Status", "Unknown")))} for x in payload]
     except (OSError, subprocess.SubprocessError, ValueError):
         return []
 
@@ -70,7 +70,9 @@ def _ping_gateway() -> dict[str, Any]:
         loss = round((3 - min(3, received)) / 3 * 100, 1)
         reachable = received > 0
         elapsed = round((time.perf_counter() - started) * 1000 / max(1, received), 1) if reachable else None
-        return {"target": target, "reachable": reachable, "latency_ms": elapsed, "packet_loss_percent": loss, "packets_sent": 3, "packets_received": received}
+        average = re.search(r"Average\\s*=\\s*([\\d.]+)\\s*ms", output, re.IGNORECASE) if windows else re.search(r"=\\s*[\\d.]+/([\\d.]+)/", output)
+        latency = float(average.group(1)) if average else elapsed
+        return {"target": target, "reachable": reachable, "latency_ms": latency, "packet_loss_percent": loss, "packets_sent": 3, "packets_received": received}
     except (OSError, subprocess.SubprocessError):
         return {"target": target, "reachable": False, "latency_ms": None, "packet_loss_percent": 100.0, "packets_sent": 3, "packets_received": 0}
 
