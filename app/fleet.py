@@ -141,3 +141,10 @@ def history_for_agent(agent_id: str, limit: int = 24) -> list[dict[str, Any]]:
             (agent_id, max(1, min(limit, 120))),
         ).fetchall()
     return [dict(row) for row in reversed(rows)]
+
+
+def disable_agent(agent_id: str) -> bool:
+    """Revoke an agent credential without deleting its historical reports."""
+    with database.session() as conn:
+        cur = conn.execute("UPDATE agents SET enabled=0 WHERE agent_id=? AND enabled=1", (agent_id,))
+        return cur.rowcount > 0
