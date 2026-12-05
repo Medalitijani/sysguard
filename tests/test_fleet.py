@@ -273,3 +273,31 @@ def test_per_agent_thresholds_reject_invalid_values(tmp_path, monkeypatch):
             json={"cpu": 150},
         )
         assert response.status_code == 422
+
+
+def test_agent_report_handles_optional_malformed_diagnostics_safely(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "optional-fields.db")
+    monkeypatch.setenv("SYSGUARD_ENROLLMENT_TOKEN", "test-enrollment-secret")
+    with TestClient(app) as client:
+        enrolled = client.post(
+            "/api/agents/enroll",
+            headers={"X-Enrollment-Token": "test-enrollment-secret"},
+            json={"hostname": "PC-OPTIONAL"},
+        )
+        response = client.post(
+            "/api/agents/report",
+            headers={"Authorization": "Bearer " + enrolled.json()["agent_token"]},
+            json={
+                "cpu_percent": 15,
+                "memory_percent": 25,
+                "disk_percent": 35,
+                "os": None,
+                "os_release": None,
+                "network_check": "unexpected",
+                "dns_check": None,
+                "stopped_services": [None, "invalid"],
+            },
+        )
+        assert response.status_code == 200
+        system = client.get("/api/systems").json()[0]
+        assert system["platform"].strip() == "Unknown"
