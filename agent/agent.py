@@ -75,7 +75,9 @@ def network_check() -> dict[str, Any]:
         received = int(match.group(1)) if match else (3 if result.returncode == 0 else 0)
         loss = round((3 - min(3, received)) / 3 * 100, 1)
         reachable = received > 0
-        latency = round((time.perf_counter() - started) * 1000 / max(1, received), 1) if reachable else None
+        elapsed = round((time.perf_counter() - started) * 1000 / max(1, received), 1) if reachable else None
+        average = re.search(r"Average\\s*=\\s*([\\d.]+)\\s*ms", output, re.IGNORECASE) if windows else re.search(r"=\\s*[\\d.]+/([\\d.]+)/", output)
+        latency = float(average.group(1)) if average else elapsed
         return {"target": target, "reachable": reachable, "latency_ms": latency, "packet_loss_percent": loss, "packets_sent": 3, "packets_received": received}
     except (OSError, subprocess.SubprocessError):
         return {"target": target, "reachable": False, "latency_ms": None, "packet_loss_percent": 100.0, "packets_sent": 3, "packets_received": 0}
@@ -97,13 +99,13 @@ def collect_snapshot() -> dict[str, Any]:
     services = []
     if platform.system() == "Windows":
         command = ["powershell", "-NoProfile", "-NonInteractive", "-Command",
-                   "Get-Service | Where-Object {$_.Status -ne 'Running'} | Select-Object -First 8 Name,DisplayName,Status | ConvertTo-Json -Compress"]
+                   "Get-CimInstance Win32_Service | Where-Object {$_.StartMode -eq 'Auto' -and $_.State -ne 'Running'} | Select-Object -First 8 Name,DisplayName,State | ConvertTo-Json -Compress"]
         try:
             result = subprocess.run(command, capture_output=True, text=True, timeout=8, check=False)
             if result.returncode == 0 and result.stdout.strip():
                 raw = json.loads(result.stdout)
                 for item in raw if isinstance(raw, list) else [raw]:
-                    services.append({"name": str(item.get("Name", "")), "display_name": str(item.get("DisplayName", "")), "status": str(item.get("Status", "Unknown"))})
+                    services.append({"name": str(item.get("Name", "")), "display_name": str(item.get("DisplayName", "")), "status": str(item.get("State", item.get("Status", "Unknown")))})
         except (OSError, subprocess.SubprocessError, ValueError):
             pass
     frequency = psutil.cpu_freq()
