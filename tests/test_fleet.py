@@ -192,3 +192,25 @@ def test_offline_alert_opens_and_resolves_after_heartbeat_returns(tmp_path, monk
         recovered = next(a for a in alerts if a["id"] == offline["id"])
         assert recovered["status"] == "resolved"
         assert recovered["resolved_at"]
+
+
+def test_disabling_agent_revokes_token_and_preserves_registration(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "revocation.db")
+    monkeypatch.setenv("SYSGUARD_ENROLLMENT_TOKEN", "test-enrollment-secret")
+    with TestClient(app) as client:
+        enrolled = client.post(
+            "/api/agents/enroll",
+            headers={"X-Enrollment-Token": "test-enrollment-secret"},
+            json={"hostname": "PC-REVOKE"},
+        )
+        token = enrolled.json()["agent_token"]
+        disabled = client.post(f"/api/agents/{enrolled.json()['agent_id']}/disable")
+        assert disabled.status_code == 200
+        rejected = client.post(
+            "/api/agents/report",
+            headers={"Authorization": "Bearer " + token},
+            json={"cpu_percent": 10, "memory_percent": 20, "disk_percent": 30},
+        )
+        assert rejected.status_code == 401
+        systems = client.get("/api/systems").json()
+        assert systems[0]["status"] == "disabled"
