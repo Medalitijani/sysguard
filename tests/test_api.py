@@ -34,3 +34,26 @@ def test_monitoring_history_csv_export(tmp_path, monkeypatch):
         assert response.status_code == 200
         assert "text/csv" in response.headers["content-type"]
         assert "hostname,cpu_percent" in response.text
+
+
+def test_alert_migration_preserves_acknowledged_state(tmp_path, monkeypatch):
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "migration.db")
+    with database.session() as conn:
+        conn.execute("""
+            CREATE TABLE alerts (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                created_at TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                title TEXT NOT NULL,
+                details TEXT NOT NULL,
+                fingerprint TEXT NOT NULL,
+                acknowledged INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        conn.execute(
+            "INSERT INTO alerts(created_at,severity,title,details,fingerprint,acknowledged) VALUES(?,?,?,?,?,1)",
+            ("2026-01-01T00:00:00+00:00", "warning", "Old alert", "Previously acknowledged", "old-alert"),
+        )
+    database.initialize()
+    alerts = database.list_alerts()
+    assert alerts[0]["status"] == "acknowledged"
