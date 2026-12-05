@@ -15,7 +15,7 @@ SysGuard collects host health and network diagnostics from Windows computers, st
 - Multi-host registration with unique per-agent bearer tokens
 - Online/offline status based on agent heartbeats
 - Alert acknowledgement, recovery and offline alert lifecycle
-- SQLite history, dashboard refresh and CSV export
+- SQLite history with 180-day default retention, dashboard refresh and CSV export
 - API documentation at `/docs`
 
 ## Download the Windows application
