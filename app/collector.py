@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import platform
+import re
 import socket
 import subprocess
 import time
@@ -31,16 +32,47 @@ def _windows_services() -> list[dict[str, str]]:
         return []
 
 
+def _default_gateway() -> str | None:
+    if platform.system() != "Windows":
+        return None
+    command = [
+        "powershell", "-NoProfile", "-NonInteractive", "-Command",
+        "Get-NetRoute -DestinationPrefix '0.0.0.0/0' -ErrorAction SilentlyContinue | Sort-Object RouteMetric | Select-Object -First 1 -ExpandProperty NextHop",
+    ]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=3, check=False)
+        value = result.stdout.strip().splitlines()
+        return value[0].strip() if result.returncode == 0 and value else None
+    except (OSError, subprocess.SubprocessError):
+        return None
+
+
+def _dns_check() -> dict[str, Any]:
+    hostname = "example.com"
+    started = time.perf_counter()
+    try:
+        addresses = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
+        return {"hostname": hostname, "resolved": bool(addresses), "latency_ms": round((time.perf_counter() - started) * 1000, 1)}
+    except OSError:
+        return {"hostname": hostname, "resolved": False, "latency_ms": None}
+
+
 def _ping_gateway() -> dict[str, Any]:
     target = "1.1.1.1"
-    flag = "-n" if platform.system() == "Windows" else "-c"
-    start = time.perf_counter()
+    windows = platform.system() == "Windows"
+    command = ["ping", "-n", "3", "-w", "1000", target] if windows else ["ping", "-c", "3", "-W", "1", target]
+    started = time.perf_counter()
     try:
-        result = subprocess.run(["ping", flag, "1", "-w", "1200", target], capture_output=True, text=True, timeout=2.5, check=False)
-        elapsed = round((time.perf_counter() - start) * 1000, 1)
-        return {"target": target, "reachable": result.returncode == 0, "latency_ms": elapsed if result.returncode == 0 else None}
+        result = subprocess.run(command, capture_output=True, text=True, timeout=4.5, check=False)
+        output = result.stdout + result.stderr
+        match = re.search(r"Received\s*=\s*(\d+)", output, re.IGNORECASE) if windows else re.search(r"(\d+)\s+received", output, re.IGNORECASE)
+        received = int(match.group(1)) if match else (3 if result.returncode == 0 else 0)
+        loss = round((3 - min(3, received)) / 3 * 100, 1)
+        reachable = received > 0
+        elapsed = round((time.perf_counter() - started) * 1000 / max(1, received), 1) if reachable else None
+        return {"target": target, "reachable": reachable, "latency_ms": elapsed, "packet_loss_percent": loss, "packets_sent": 3, "packets_received": received}
     except (OSError, subprocess.SubprocessError):
-        return {"target": target, "reachable": False, "latency_ms": None}
+        return {"target": target, "reachable": False, "latency_ms": None, "packet_loss_percent": 100.0, "packets_sent": 3, "packets_received": 0}
 
 
 def collect_snapshot() -> dict[str, Any]:
@@ -78,5 +110,7 @@ def collect_snapshot() -> dict[str, Any]:
         "boot_time": boot_time.isoformat(),
         "network_interfaces": interfaces,
         "network_check": _ping_gateway(),
+        "default_gateway": _default_gateway(),
+        "dns_check": _dns_check(),
         "stopped_services": _windows_services(),
     }
