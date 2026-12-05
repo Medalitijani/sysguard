@@ -50,10 +50,18 @@ def _default_gateway() -> str | None:
 def _dns_check() -> dict[str, Any]:
     hostname = "example.com"
     started = time.perf_counter()
+    if platform.system() == "Windows":
+        command = [
+            "powershell", "-NoProfile", "-NonInteractive", "-Command",
+            "try { Resolve-DnsName -Name example.com -Type A -DnsOnly -ErrorAction Stop | Select-Object -First 1 -ExpandProperty IPAddress } catch { exit 1 }",
+        ]
+    else:
+        command = ["getent", "ahosts", hostname]
     try:
-        addresses = socket.getaddrinfo(hostname, 443, type=socket.SOCK_STREAM)
-        return {"hostname": hostname, "resolved": bool(addresses), "latency_ms": round((time.perf_counter() - started) * 1000, 1)}
-    except OSError:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=3, check=False)
+        resolved = result.returncode == 0 and bool(result.stdout.strip())
+        return {"hostname": hostname, "resolved": resolved, "latency_ms": round((time.perf_counter() - started) * 1000, 1) if resolved else None}
+    except (OSError, subprocess.SubprocessError):
         return {"hostname": hostname, "resolved": False, "latency_ms": None}
 
 
