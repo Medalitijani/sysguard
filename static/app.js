@@ -12,7 +12,8 @@ function renderSystems(systems=[],fallback=null){
 }
 function renderDiagnostics(s){
  const check=s.network_check&&typeof s.network_check==="object"?s.network_check:{};
- const dns=s.dns_check&&typeof s.dns_check==="object"?s.dns_check:{};\n const io=s.network_io&&typeof s.network_io==="object"?s.network_io:{};
+ const dns=s.dns_check&&typeof s.dns_check==="object"?s.dns_check:{};
+ const io=s.network_io&&typeof s.network_io==="object"?s.network_io:{};
  const interfaces=Array.isArray(s.network_interfaces)?s.network_interfaces:[];
  const services=Array.isArray(s.stopped_services)?s.stopped_services:[];
  $("network-status").textContent=check.reachable?"External ICMP responding":(dns.resolved?"ICMP not responding · DNS available":"Connectivity check failed");
@@ -20,7 +21,9 @@ function renderDiagnostics(s){
  $("network-latency").textContent=check.latency_ms==null?"No reply":Math.round(check.latency_ms)+" ms";
  $("gateway-value").textContent="Gateway: "+(s.default_gateway||"Not detected");
  $("dns-value").textContent="DNS: "+(dns.resolved?"Resolved ("+Math.round(dns.latency_ms||0)+" ms)":"Lookup failed");
- $("packet-loss").textContent="Packet loss: "+(check.packet_loss_percent==null?"—":check.packet_loss_percent+"%");\n const rate=value=>value==null?"—":(value>=1048576?(value/1048576).toFixed(2)+" MB/s":(value/1024).toFixed(1)+" KB/s");\n $("throughput-value").textContent="Traffic: ↑ "+rate(io.upload_bytes_per_sec)+" · ↓ "+rate(io.download_bytes_per_sec);
+ $("packet-loss").textContent="Packet loss: "+(check.packet_loss_percent==null?"—":check.packet_loss_percent+"%");
+ const rate=value=>value==null?"—":(value>=1048576?(value/1048576).toFixed(2)+" MB/s":(value/1024).toFixed(1)+" KB/s");
+ $("throughput-value").textContent="Traffic: ↑ "+rate(io.upload_bytes_per_sec)+" · ↓ "+rate(io.download_bytes_per_sec);
  $("interface-list").innerHTML=interfaces.map(i=>'<span class="interface-chip">'+escapeHtml(i.name)+" · "+(i.is_up?"UP":"DOWN")+(Array.isArray(i.ipv4)&&i.ipv4.length?" · "+escapeHtml(i.ipv4[0]):"")+"</span>").join("")||'<span class="muted">No network interfaces detected.</span>';
  $("service-count").textContent=services.length;
  $("service-list").innerHTML=services.length?services.slice(0,6).map(service=>'<div class="service-row"><span>'+escapeHtml(service.display_name||service.name)+'</span><b>'+escapeHtml(service.status)+'</b></div>').join(""):'<div class="empty-state">No stopped automatic services detected.</div>';
