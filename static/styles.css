@@ -2,3 +2,4 @@
 .host-sub{display:block;margin-top:2px;color:#9aa6b1;font:8px var(--mono)}.status-online{color:#5f8a73}.status-offline{color:#bd765d}
 .alert-item{align-items:flex-start}.alert-copy{flex:1;min-width:0}.ack-btn{flex:0 0 auto;border:1px solid #dce3e9;background:#fff;border-radius:4px;padding:5px 7px;color:#607b95;font:8px var(--mono);cursor:pointer}.ack-btn:hover{background:#f2f6f9;border-color:#b8c9d8}.ack-btn:focus-visible{outline:2px solid #6488ab;outline-offset:2px}
 .network-facts{display:flex;flex-wrap:wrap;gap:7px 13px;margin-top:10px;color:#82909d;font:8px var(--mono)}
+.online-tag.offline{color:#bd765d}.online-tag.offline i{background:#c65d5d}
