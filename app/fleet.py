@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import secrets
 from datetime import datetime, timezone
 from typing import Any
@@ -65,15 +66,38 @@ def save_agent_snapshot(agent: dict[str, Any], snapshot: dict[str, Any]) -> int:
     required = ("cpu_percent", "memory_percent", "disk_percent")
     if any(key not in payload for key in required):
         raise ValueError("Snapshot is missing required resource metrics")
+
+    metrics: dict[str, float] = {}
+    for key in required:
+        value = payload[key]
+        if isinstance(value, bool):
+            raise ValueError(f"{key} must be a number between 0 and 100")
+        try:
+            number = float(value)
+        except (TypeError, ValueError) as exc:
+            raise ValueError(f"{key} must be a number between 0 and 100") from exc
+        if not math.isfinite(number) or not 0 <= number <= 100:
+            raise ValueError(f"{key} must be a finite number between 0 and 100")
+        metrics[key] = number
+
     with database.session() as conn:
         cur = conn.execute(
             """INSERT INTO snapshots(collected_at,hostname,cpu_percent,memory_percent,disk_percent,payload,agent_id)
                VALUES(?,?,?,?,?,?,?)""",
-            (payload["collected_at"], agent["hostname"], float(payload["cpu_percent"]),
-             float(payload["memory_percent"]), float(payload["disk_percent"]), json.dumps(payload), agent["agent_id"]),
+            (payload["collected_at"], agent["hostname"], metrics["cpu_percent"],
+             metrics["memory_percent"], metrics["disk_percent"], json.dumps(payload), agent["agent_id"]),
         )
         conn.execute("UPDATE agents SET last_seen=? WHERE agent_id=?", (now, agent["agent_id"]))
         return int(cur.lastrowid)
+
+
+def latest_snapshot() -> dict[str, Any] | None:
+    """Return the newest snapshot reported by a registered agent, if any."""
+    with database.session() as conn:
+        row = conn.execute(
+            "SELECT payload FROM snapshots WHERE agent_id IS NOT NULL ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    return json.loads(row["payload"]) if row else None
 
 
 def list_systems(online_seconds: int = 180) -> list[dict[str, Any]]:
