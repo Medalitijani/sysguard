@@ -54,6 +54,12 @@ def initialize() -> None:
         );
         CREATE INDEX IF NOT EXISTS idx_alerts_created_at ON alerts(created_at DESC);
         """)
+        columns = {row["name"] for row in conn.execute("PRAGMA table_info(alerts)")}
+        if "status" not in columns:
+            conn.execute("ALTER TABLE alerts ADD COLUMN status TEXT NOT NULL DEFAULT 'open'")
+        if "resolved_at" not in columns:
+            conn.execute("ALTER TABLE alerts ADD COLUMN resolved_at TEXT")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_alerts_status ON alerts(status, id DESC)")
 
 
 def save_snapshot(snapshot: dict[str, Any]) -> int:
@@ -79,18 +85,38 @@ def history(limit: int = 30) -> list[dict[str, Any]]:
 
 def create_alert(created_at: str, severity: str, title: str, details: str, fingerprint: str) -> None:
     with session() as conn:
-        exists = conn.execute("SELECT id FROM alerts WHERE fingerprint=? AND acknowledged=0", (fingerprint,)).fetchone()
-        if not exists:
-            conn.execute("INSERT INTO alerts(created_at,severity,title,details,fingerprint) VALUES(?,?,?,?,?)", (created_at, severity, title, details, fingerprint))
+        exists = conn.execute(
+            "SELECT id FROM alerts WHERE fingerprint=? AND status IN ('open','acknowledged')",
+            (fingerprint,),
+        ).fetchone()
+        if exists:
+            conn.execute(
+                "UPDATE alerts SET severity=?,title=?,details=? WHERE id=?",
+                (severity, title, details, exists["id"]),
+            )
+        else:
+            conn.execute(
+                "INSERT INTO alerts(created_at,severity,title,details,fingerprint,status) VALUES(?,?,?,?,?,'open')",
+                (created_at, severity, title, details, fingerprint),
+            )
+
+
+def resolve_alert(fingerprint: str, resolved_at: str) -> bool:
+    with session() as conn:
+        cur = conn.execute(
+            "UPDATE alerts SET status='resolved',resolved_at=? WHERE fingerprint=? AND status IN ('open','acknowledged')",
+            (resolved_at, fingerprint),
+        )
+        return cur.rowcount > 0
 
 
 def list_alerts(limit: int = 30) -> list[dict[str, Any]]:
     with session() as conn:
-        rows = conn.execute("SELECT id,created_at,severity,title,details,acknowledged FROM alerts ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
+        rows = conn.execute("SELECT id,created_at,severity,title,details,acknowledged,status,resolved_at FROM alerts ORDER BY id DESC LIMIT ?", (limit,)).fetchall()
     return [dict(row) for row in rows]
 
 
 def acknowledge_alert(alert_id: int) -> bool:
     with session() as conn:
-        cur = conn.execute("UPDATE alerts SET acknowledged=1 WHERE id=?", (alert_id,))
+        cur = conn.execute("UPDATE alerts SET acknowledged=1,status='acknowledged' WHERE id=? AND status='open'", (alert_id,))
         return cur.rowcount > 0
