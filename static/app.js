@@ -17,4 +17,6 @@ async function load(){try{const response=await fetch("/api/overview");if(!respon
 async function collect(){const button=$("refresh-btn");button.disabled=true;button.textContent="Checking…";try{const response=await fetch("/api/collect",{method:"POST"});if(!response.ok)throw new Error("Collection failed");await load();toast("Hub check completed.");}catch(error){toast("Collection failed. Check the API console.");}finally{button.disabled=false;button.innerHTML="↻ <span>Check hub</span>";}}
 $("refresh-btn").addEventListener("click",collect);
 document.querySelectorAll(".nav-item").forEach(a=>a.addEventListener("click",()=>{document.querySelectorAll(".nav-item").forEach(x=>x.classList.remove("active"));a.classList.add("active");}));
+$("alert-list").addEventListener("click",event=>{const button=event.target.closest("[data-alert-id]");if(button)acknowledgeAlert(button.dataset.alertId);});
 load();
+setInterval(load,15000);
