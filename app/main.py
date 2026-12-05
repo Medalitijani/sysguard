@@ -148,6 +148,8 @@ def receive_agent_report(payload: dict[str, Any], authorization: str | None = He
     snapshot = dict(payload)
     snapshot["hostname"] = agent["hostname"]
     snapshot.setdefault("collected_at", "")
+    for key in ("cpu_percent", "memory_percent", "disk_percent"):
+        snapshot[key] = float(snapshot[key])
     evaluate_alerts(snapshot)
     return {"accepted": True, "agent_id": agent["agent_id"]}
 
